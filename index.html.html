@@ -1,0 +1,2437 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>교실 딩고 (Classroom Dingo)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tone.js (효과음 합성 - 외부 오디오 파일 불필요) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <!-- QRCode.js (클라이언트 측 QR 코드 생성) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Google Fonts: Noto Sans KR & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Noto Sans KR', 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+
+    /* 카드 호버 및 선택 애니메이션 */
+    .dingo-card {
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+      user-select: none;
+    }
+    .dingo-card.selected {
+      transform: translateY(-16px) scale(1.04);
+      box-shadow: 0 18px 28px -6px rgba(79, 70, 229, 0.35);
+      z-index: 10;
+    }
+
+    /* 딩고 버튼 펄스 애니메이션 */
+    @keyframes dingoPulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      50% { transform: scale(1.06); box-shadow: 0 0 0 18px rgba(239, 68, 68, 0); }
+    }
+    .animate-dingo {
+      animation: dingoPulse 1.1s infinite;
+    }
+
+    /* 카드 교환 팝업 애니메이션 */
+    @keyframes popIn {
+      0% { transform: scale(0.7); opacity: 0; }
+      70% { transform: scale(1.08); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.35s ease-out forwards;
+    }
+
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ==================== 전역 알림(Toast) ==================== -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[90%] max-w-md pointer-events-none"></div>
+
+  <!-- ==================== 커스텀 모달 (Alert/Confirm 대체) ==================== -->
+  <div id="custom-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 animate-pop">
+      <h3 id="modal-title" class="text-lg font-bold text-slate-900 mb-2">알림</h3>
+      <div id="modal-body" class="text-sm text-slate-600 mb-6 whitespace-pre-line"></div>
+      <div id="modal-actions" class="flex justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- ==================== QR 코드 확대 모달 ==================== -->
+  <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeQrModal()">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center animate-pop" onclick="event.stopPropagation()">
+      <p class="text-sm font-semibold text-indigo-600 mb-1">태블릿 카메라로 스캔하세요</p>
+      <h3 class="text-2xl font-black text-slate-900 mb-4">학급 방 입장 QR</h3>
+      <div id="qr-code-container" class="flex justify-center items-center p-4 bg-white border-2 border-slate-100 rounded-2xl mb-4"></div>
+      <div class="bg-indigo-50 rounded-xl py-3 px-4 mb-5">
+        <p class="text-xs text-indigo-500 font-semibold">입장 코드</p>
+        <p id="qr-modal-code" class="text-3xl font-black tracking-widest text-indigo-700">000000</p>
+      </div>
+      <button onclick="closeQrModal()" class="w-full py-3 rounded-xl bg-slate-900 text-white font-bold hover:bg-slate-800 transition">닫기</button>
+    </div>
+  </div>
+
+  <!-- ==================== 세트 공유/불러오기 모달 ==================== -->
+  <div id="share-set-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 animate-pop">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="text-lg font-bold text-slate-900">📦 카드 세트 공유 / 불러오기</h3>
+        <button onclick="closeShareSetModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold px-2">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-3">아래 코드를 복사해 다른 선생님께 공유하거나, 공유받은 코드를 붙여넣어 바로 불러올 수 있습니다.</p>
+      <textarea id="share-set-textarea" rows="6" class="w-full border border-slate-200 rounded-xl p-3 text-xs font-mono bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-4"></textarea>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button onclick="copyShareSetCode()" class="px-4 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-sm hover:bg-indigo-100 transition">📋 현재 세트 복사</button>
+        <button onclick="importShareSetCode()" class="px-4 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-sm hover:bg-indigo-700 transition">📥 붙여넣은 세트 불러오기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 메인 컨테이너 ==================== -->
+  <div id="app-root" class="flex-1 flex flex-col w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
+
+    <!-- 연결 상태 표시줄 -->
+    <div id="connection-banner" class="hidden mb-3 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center justify-between">
+      <span id="connection-status-text">실시간 서버에 연결 중...</span>
+    </div>
+
+    <!-- =========================================================
+         VIEW 1: 공통 진입 화면 (Landing)
+         ========================================================= -->
+    <section id="view-landing" class="flex-1 flex flex-col items-center justify-center py-6">
+      <div class="text-center mb-8 sm:mb-10">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold mb-3">
+          <span>🌱 종이 없는 친환경 교실 보드게임</span>
+        </div>
+        <h1 class="text-4xl sm:text-5xl font-black tracking-tight text-slate-900 mb-3">
+          🎴 교실 <span class="text-indigo-600">딩고</span>
+        </h1>
+        <p class="text-slate-500 text-sm sm:text-base max-w-md mx-auto">
+          선생님이 주제를 정하면 모둠별(2~6명)로 태블릿에 모여<br class="hidden sm:inline" /> 실시간으로 카드를 주고받는 스피드 분류 게임
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 w-full max-w-3xl">
+        <!-- 교사 카드 -->
+        <div class="bg-white rounded-3xl p-7 shadow-lg shadow-slate-200/60 border border-slate-100 flex flex-col justify-between hover:border-indigo-200 transition">
+          <div>
+            <div class="w-14 h-14 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-3xl mb-4">👨‍🏫</div>
+            <h2 class="text-2xl font-extrabold text-slate-900 mb-2">선생님 시작하기</h2>
+            <p class="text-sm text-slate-500 leading-relaxed mb-6">
+              기본 프리셋, 직접 입력, 또는 AI 스마트 붙여넣기로 1분 만에 카드 세트를 만들고 학급 방을 개설합니다.
+            </p>
+          </div>
+          <button onclick="goToTeacherSetup()" class="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-bold text-base shadow-md shadow-indigo-200 transition">
+            학급 방 만들기 →
+          </button>
+        </div>
+
+        <!-- 학생 카드 -->
+        <div class="bg-white rounded-3xl p-7 shadow-lg shadow-slate-200/60 border border-slate-100 flex flex-col justify-between hover:border-emerald-200 transition">
+          <div>
+            <div class="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-3xl mb-4">🎒</div>
+            <h2 class="text-2xl font-extrabold text-slate-900 mb-2">학생 참여하기</h2>
+            <p class="text-sm text-slate-500 leading-relaxed mb-4">
+              칠판에 표시된 6자리 방 코드를 입력하고 우리 모둠에 입장하세요.
+            </p>
+            <input id="landing-room-code" type="text" inputmode="numeric" maxlength="6" placeholder="6자리 코드 입력 (예: 482910)"
+              class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 text-center text-xl font-black tracking-widest text-slate-800 focus:outline-none focus:border-emerald-500 mb-4" />
+          </div>
+          <button onclick="studentLookupRoom()" class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-bold text-base shadow-md shadow-emerald-200 transition">
+            방 입장하기 →
+          </button>
+        </div>
+      </div>
+
+      <p class="mt-8 text-xs text-slate-400 text-center">
+        유지비 0원 설계 · 별도 회원가입 없이 즉시 수업 활용 가능
+      </p>
+    </section>
+
+    <!-- =========================================================
+         VIEW 2: 교사 - 카드 세트 제작 & 방 설정 (T1 + T2)
+         ========================================================= -->
+    <section id="view-teacher-setup" class="hidden flex-1 flex flex-col">
+      <!-- 상단 네비게이션 -->
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div class="flex items-center gap-3">
+          <button onclick="switchView('view-landing')" class="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-bold text-sm">← 홈</button>
+          <h2 class="text-xl sm:text-2xl font-black text-slate-900">👨‍🏫 학급 딩고 방 만들기</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="openShareSetModal()" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs sm:text-sm">📦 세트 공유/불러오기</button>
+        </div>
+      </div>
+
+      <!-- 스텝 표시 -->
+      <div class="grid grid-cols-2 gap-2 mb-5 bg-slate-200/70 p-1.5 rounded-2xl">
+        <button id="step-btn-1" onclick="showTeacherStep(1)" class="py-2.5 rounded-xl font-bold text-sm transition bg-white text-indigo-700 shadow-sm">
+          1단계. 카드 세트 제작
+        </button>
+        <button id="step-btn-2" onclick="showTeacherStep(2)" class="py-2.5 rounded-xl font-bold text-sm transition text-slate-600 hover:text-slate-900">
+          2단계. 모둠 및 규칙 설정
+        </button>
+      </div>
+
+      <!-- [T1] 1단계: 카드 세트 제작 -->
+      <div id="teacher-step-1" class="flex-1 flex flex-col gap-4">
+        <!-- 제작 방식 탭 -->
+        <div class="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200">
+          <div class="flex flex-wrap gap-2 mb-4">
+            <button id="tab-preset" onclick="switchCardModeTab('preset')" class="px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white transition">📚 기본 프리셋</button>
+            <button id="tab-manual" onclick="switchCardModeTab('manual')" class="px-4 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">✏️ 직접 입력</button>
+            <button id="tab-ai" onclick="switchCardModeTab('ai')" class="px-4 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">✨ AI 스마트 붙여넣기 (무료)</button>
+          </div>
+
+          <!-- 탭 내용 1: 기본 프리셋 -->
+          <div id="panel-preset" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-2">
+            <!-- JS로 렌더링 -->
+          </div>
+
+          <!-- 탭 내용 2: 직접 입력 안내 -->
+          <div id="panel-manual" class="hidden bg-slate-50 rounded-2xl p-4 text-sm text-slate-600 mb-2 flex flex-wrap items-center justify-between gap-3">
+            <span>아래 표의 빈칸을 클릭해 그룹명과 카드 내용을 자유롭게 입력하세요.</span>
+            <button onclick="clearCardTable()" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100">표 비우기</button>
+          </div>
+
+          <!-- 탭 내용 3: AI 스마트 붙여넣기 -->
+          <div id="panel-ai" class="hidden bg-indigo-50/70 border border-indigo-100 rounded-2xl p-4 space-y-4 mb-2">
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-bold text-indigo-900 mb-1">수업 주제</label>
+                <input id="ai-topic" type="text" placeholder="예: 초5 사회 삼국시대 문화유산" class="w-full px-3.5 py-2 rounded-xl border border-indigo-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-indigo-900 mb-1">대상 학년</label>
+                <input id="ai-grade" type="text" value="초등 5학년" class="w-full px-3.5 py-2 rounded-xl border border-indigo-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-indigo-900 mb-1">그룹 수</label>
+                <select id="ai-group-count" class="w-full px-3.5 py-2 rounded-xl border border-indigo-200 text-sm bg-white font-bold">
+                  <option value="2">2그룹</option>
+                  <option value="3">3그룹</option>
+                  <option value="4" selected>4그룹</option>
+                  <option value="5">5그룹</option>
+                  <option value="6">6그룹</option>
+                </select>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <button onclick="copyAiPrompt()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm shadow-sm transition">
+                📋 1단계: AI용 프롬프트 복사하기
+              </button>
+              <span class="text-xs text-indigo-700">복사 후 ChatGPT / Gemini에 붙여넣고, 나온 결과를 아래에 넣으세요!</span>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-indigo-900 mb-1">2단계: AI 답변 붙여넣기 (`그룹명: 단어1, 단어2, ...` 형식)</label>
+              <textarea id="ai-paste-input" rows="4" placeholder="고구려: 광개토대왕릉비, 장군총, 무용총, 수산리벽화, 연가7년명&#10;백제: 무령왕릉, 금동대향로, 미륵사지, 정림사지, 칠지도"
+                class="w-full p-3 rounded-xl border border-indigo-200 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+              <div class="flex justify-end mt-2">
+                <button onclick="parseAiResult()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition">
+                  ✨ 표로 자동 변환하기
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 공통 카드 세트 편집 표 -->
+        <div class="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div class="flex items-center gap-3 flex-1 min-w-[200px]">
+              <label class="text-xs font-bold text-slate-500 whitespace-nowrap">세트 제목</label>
+              <input id="card-set-title" type="text" value="삼국시대 문화유산" class="flex-1 max-w-xs px-3 py-1.5 rounded-xl border border-slate-200 font-bold text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold text-slate-500">그룹당 카드 수:</span>
+              <select id="cards-per-group-select" onchange="changeCardsPerGroup(Number(this.value))" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold bg-slate-50">
+                <option value="4">4장 (빠른 게임)</option>
+                <option value="5" selected>5장 (기본 딩고)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse min-w-[640px]">
+              <thead>
+                <tr id="card-table-head" class="border-b border-slate-200 text-xs font-bold text-slate-500">
+                  <!-- JS 렌더링 -->
+                </tr>
+              </thead>
+              <tbody id="card-table-body" class="divide-y divide-slate-100">
+                <!-- JS 렌더링 -->
+              </tbody>
+            </table>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-slate-100">
+            <button onclick="addCategoryRow()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition">
+              + 그룹 추가 (최대 6개)
+            </button>
+            <button onclick="showTeacherStep(2)" class="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm sm:text-base shadow-md shadow-indigo-200 transition">
+              다음: 모둠 및 규칙 설정 →
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- [T2] 2단계: 방 개설 및 규칙 설정 -->
+      <div id="teacher-step-2" class="hidden flex-1 flex flex-col gap-5">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- 학급 구성 -->
+          <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 space-y-5">
+            <h3 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">🏫 학급 모둠 구성</h3>
+
+            <div>
+              <div class="flex justify-between mb-1.5">
+                <label class="text-sm font-bold text-slate-700">모둠 수</label>
+                <span id="label-group-count" class="text-sm font-black text-indigo-600">4모둠</span>
+              </div>
+              <input id="setting-group-count" type="range" min="1" max="8" value="4" oninput="document.getElementById('label-group-count').textContent = this.value + '모둠'"
+                class="w-full accent-indigo-600 cursor-pointer" />
+              <div class="flex justify-between text-[11px] text-slate-400 mt-1"><span>1모둠</span><span>4모둠</span><span>8모둠</span></div>
+            </div>
+
+            <div>
+              <div class="flex justify-between mb-1.5">
+                <label class="text-sm font-bold text-slate-700">모둠당 정원 (2~6명)</label>
+                <span id="label-max-players" class="text-sm font-black text-indigo-600">4명</span>
+              </div>
+              <input id="setting-max-players" type="range" min="2" max="6" value="4" oninput="updateMaxPlayersLabel(this.value)"
+                class="w-full accent-indigo-600 cursor-pointer" />
+              <div class="flex justify-between text-[11px] text-slate-400 mt-1"><span>2명</span><span>3명</span><span>4명</span><span>5명</span><span>6명</span></div>
+              <p id="max-players-warning" class="hidden mt-2 text-xs text-rose-600 font-semibold bg-rose-50 p-2.5 rounded-xl">
+                ⚠️ 현재 만든 카드 그룹 수보다 모둠 정원이 많습니다! 1단계에서 그룹을 추가하거나 정원을 줄여주세요.
+              </p>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
+              <div>
+                <p class="text-sm font-bold text-slate-800">🎨 색상 힌트 표시</p>
+                <p class="text-xs text-slate-500">같은 그룹 카드의 테두리 색상을 같게 표시합니다.</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input id="setting-color-hint" type="checkbox" checked class="sr-only peer" />
+                <div class="w-12 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-indigo-600"></div>
+              </label>
+            </div>
+          </div>
+
+          <!-- 게임 규칙 토글 -->
+          <div class="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 space-y-5">
+            <h3 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">⚙️ 게임 규칙 선택</h3>
+
+            <!-- 전달 템포 -->
+            <div>
+              <label class="block text-sm font-bold text-slate-700 mb-2">1. 카드 전달 템포</label>
+              <div class="grid grid-cols-2 gap-2.5">
+                <button type="button" id="opt-tempo-sync" onclick="selectSetting('tempo', 'sync')"
+                  class="p-3.5 rounded-2xl border-2 border-indigo-600 bg-indigo-50 text-left transition">
+                  <div class="font-extrabold text-sm text-indigo-900 mb-0.5">🔄 동시 전달 (턴제)</div>
+                  <div class="text-[11px] text-indigo-700 leading-snug">모두 고르면 "하나, 둘, 셋!" 동시에 이동</div>
+                </button>
+                <button type="button" id="opt-tempo-free" onclick="selectSetting('tempo', 'free')"
+                  class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-slate-300 transition">
+                  <div class="font-extrabold text-sm text-slate-800 mb-0.5">⚡ 자유 전달 (실시간)</div>
+                  <div class="text-[11px] text-slate-500 leading-snug">기다리지 않고 즉시 오른쪽으로 넘기기</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- 승리 규칙 -->
+            <div>
+              <label class="block text-sm font-bold text-slate-700 mb-2">2. 승리 규칙</label>
+              <div class="grid grid-cols-2 gap-2.5">
+                <button type="button" id="opt-win-reflex" onclick="selectSetting('winRule', 'reflex')"
+                  class="p-3.5 rounded-2xl border-2 border-indigo-600 bg-indigo-50 text-left transition">
+                  <div class="font-extrabold text-sm text-indigo-900 mb-0.5">✋ 순발력 (칩 뺏기)</div>
+                  <div class="text-[11px] text-indigo-700 leading-snug">딩고 후 가장 늦게 손 올린 친구가 칩 -1</div>
+                </button>
+                <button type="button" id="opt-win-first" onclick="selectSetting('winRule', 'first')"
+                  class="p-3.5 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-slate-300 transition">
+                  <div class="font-extrabold text-sm text-slate-800 mb-0.5">🏆 선착순 (승점제)</div>
+                  <div class="text-[11px] text-slate-500 leading-snug">가장 먼저 딩고를 외친 친구가 즉시 +1점</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- 시작 칩 개수 (순발력 모드 전용) -->
+            <div id="setting-chips-wrap" class="pt-2 border-t border-slate-100 flex items-center justify-between">
+              <span class="text-sm font-bold text-slate-700">🪙 시작 칩 개수</span>
+              <div class="flex gap-2">
+                <button type="button" id="opt-chips-3" onclick="selectSetting('startChips', 3)" class="px-4 py-1.5 rounded-xl text-sm font-bold bg-indigo-600 text-white">3개</button>
+                <button type="button" id="opt-chips-5" onclick="selectSetting('startChips', 5)" class="px-4 py-1.5 rounded-xl text-sm font-bold bg-slate-100 text-slate-600">5개</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-between items-center pt-2">
+          <button onclick="showTeacherStep(1)" class="px-5 py-3 rounded-2xl bg-white border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-50">
+            ← 카드 수정하기
+          </button>
+          <button id="btn-create-room" onclick="createClassroomRoom()" class="px-8 py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-black text-base shadow-lg shadow-indigo-200 transition">
+            🚀 학급 방 개설하기
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         VIEW 3: 교사 실시간 대시보드 (T3)
+         ========================================================= -->
+    <section id="view-teacher-dashboard" class="hidden flex-1 flex flex-col gap-4">
+      <!-- 상단 관제 바 -->
+      <div class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div class="bg-indigo-50 border border-indigo-100 rounded-2xl px-4 py-2 text-center">
+            <div class="text-[10px] font-bold text-indigo-500 uppercase">입장 코드</div>
+            <div id="dash-room-code" class="text-2xl sm:text-3xl font-black tracking-widest text-indigo-700">000000</div>
+          </div>
+          <div>
+            <h2 id="dash-set-title" class="text-lg font-extrabold text-slate-900">카드 세트 제목</h2>
+            <div id="dash-rule-badges" class="flex flex-wrap gap-1.5 mt-1">
+              <!-- 규칙 뱃지 -->
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openQrModal()" class="px-3.5 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs sm:text-sm hover:bg-slate-800 transition">📱 QR 크게 보기</button>
+          <button onclick="copyRoomJoinLink()" class="px-3.5 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-xs sm:text-sm hover:bg-indigo-100 transition">🔗 링크 복사</button>
+          <button id="dash-sound-btn" onclick="toggleSound('teacher')" class="px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm hover:bg-slate-200 transition">🔊 효과음 ON</button>
+          <button onclick="confirmCloseRoom()" class="px-3.5 py-2.5 rounded-xl bg-rose-50 text-rose-600 font-bold text-xs sm:text-sm hover:bg-rose-100 transition">방 종료</button>
+        </div>
+      </div>
+
+      <!-- 전체 제어 컨트롤 바 -->
+      <div class="bg-indigo-600 rounded-3xl p-4 text-white flex flex-wrap items-center justify-between gap-3 shadow-md shadow-indigo-200">
+        <div class="flex items-center gap-3">
+          <span id="dash-room-status-badge" class="px-3 py-1 rounded-full bg-white/20 text-xs font-bold">입장 대기 중</span>
+          <span id="dash-player-count" class="text-sm font-bold">총 0명 접속</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-start-all" onclick="teacherStartAllGroups()" class="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-black text-sm shadow-sm transition">
+            ▶ 전체 모둠 시작
+          </button>
+          <button id="btn-next-round" onclick="teacherNextRoundAll()" class="hidden px-5 py-2.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-900 font-black text-sm shadow-sm transition">
+            🔄 다음 라운드 시작
+          </button>
+          <button id="btn-pause-all" onclick="teacherTogglePause()" class="hidden px-4 py-2.5 rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-sm transition">
+            ⏸ 일시정지
+          </button>
+        </div>
+      </div>
+
+      <!-- 모둠 현황 그리드 -->
+      <div id="dash-groups-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 flex-1 content-start">
+        <!-- JS로 모둠 카드 렌더링 -->
+      </div>
+    </section>
+
+    <!-- =========================================================
+         VIEW 4: 학생 - 이름 입력 & 모둠 선택 (S1)
+         ========================================================= -->
+    <section id="view-student-join" class="hidden flex-1 flex flex-col items-center justify-center py-4">
+      <div class="w-full max-w-2xl bg-white rounded-3xl p-6 sm:p-8 shadow-lg border border-slate-100">
+        <div class="flex items-center justify-between mb-6">
+          <div>
+            <span class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg">방 코드: <span id="join-room-code"></span></span>
+            <h2 id="join-set-title" class="text-2xl font-black text-slate-900 mt-1">모둠을 선택하세요</h2>
+          </div>
+          <button onclick="switchView('view-landing')" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">나가기</button>
+        </div>
+
+        <div class="mb-6">
+          <label class="block text-sm font-bold text-slate-700 mb-2">1. 내 이름 입력</label>
+          <input id="student-name-input" type="text" maxlength="10" placeholder="이름을 입력하세요 (예: 김민준)"
+            class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 text-base font-bold focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div>
+          <label class="block text-sm font-bold text-slate-700 mb-2">2. 우리 모둠 선택</label>
+          <div id="join-groups-list" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <!-- JS로 모둠 선택 버튼 렌더링 -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         VIEW 5: 학생 - 대기실 & 인게임 플레이 (S2 + S3)
+         ========================================================= -->
+    <section id="view-student-game" class="hidden flex-1 flex flex-col gap-3 relative">
+      <!-- 상단 HUD -->
+      <div class="bg-white rounded-2xl px-4 py-2.5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 sm:gap-3">
+          <span id="hud-group-badge" class="px-3 py-1 rounded-xl bg-indigo-600 text-white font-black text-xs sm:text-sm">1모둠</span>
+          <span id="hud-round-badge" class="text-xs sm:text-sm font-extrabold text-slate-700">라운드 1</span>
+          <span id="hud-my-stat" class="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm">🪙 3</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="hud-rule-text" class="hidden md:inline-block text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg"></span>
+          <button id="btn-back-to-teacher" onclick="returnToTeacherDashboard()" class="hidden px-3 py-1.5 rounded-xl bg-indigo-100 text-indigo-700 font-bold text-xs hover:bg-indigo-200">
+            👨‍🏫 교사 화면으로
+          </button>
+          <button id="student-sound-btn" onclick="toggleSound('student')" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-600 font-bold text-xs">🔇 음소거</button>
+          <button onclick="confirmLeaveGame()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-xs hover:bg-rose-50 hover:text-rose-600">나가기</button>
+        </div>
+      </div>
+
+      <!-- 일시정지 배너 -->
+      <div id="student-pause-overlay" class="hidden fixed inset-0 z-40 bg-slate-900/70 backdrop-blur-sm flex flex-col items-center justify-center text-white p-6 text-center">
+        <div class="text-5xl mb-3">⏸</div>
+        <h3 class="text-2xl font-black mb-1">선생님이 게임을 일시정지했습니다</h3>
+        <p class="text-sm text-slate-300">잠시 칠판을 바라봐 주세요!</p>
+      </div>
+
+      <!-- 중앙 모둠 테이블 영역 -->
+      <div class="bg-gradient-to-b from-indigo-50/70 to-slate-100/80 rounded-3xl border border-slate-200/80 p-4 sm:p-5 flex-1 flex flex-col justify-between relative overflow-hidden min-h-[240px]">
+        <!-- 다른 모둠원들 자리 -->
+        <div id="table-other-players" class="flex flex-wrap justify-center items-start gap-2.5 sm:gap-4 z-10">
+          <!-- JS로 렌더링 (왼쪽 친구 / 건너편 / 오른쪽 친구 명확히 표시) -->
+        </div>
+
+        <!-- 테이블 중앙 상태 & 액션존 -->
+        <div class="my-4 flex flex-col items-center justify-center text-center z-10 relative">
+          <!-- 대기실 안내 -->
+          <div id="table-waiting-box" class="bg-white/90 backdrop-blur px-6 py-4 rounded-2xl shadow-sm border border-slate-200 max-w-md">
+            <p class="text-base font-extrabold text-slate-800 mb-1">⏳ 게임 시작 대기 중...</p>
+            <p id="table-waiting-sub" class="text-xs text-slate-500">선생님이 [전체 모둠 시작]을 누르면 자동으로 카드가 배부됩니다.</p>
+          </div>
+
+          <!-- 동시 전달 카운트다운 / 안내 -->
+          <div id="table-sync-status" class="hidden flex flex-col items-center gap-2">
+            <div id="sync-banner-msg" class="px-4 py-2 rounded-full bg-white shadow-sm border border-indigo-100 text-xs sm:text-sm font-bold text-indigo-700">
+              버릴 카드 1장을 고르고 오른쪽 친구에게 넘기세요!
+            </div>
+            <div id="sync-countdown-pop" class="hidden text-2xl sm:text-3xl font-black text-indigo-600 animate-pop">
+              🔄 하나, 둘, 셋! 전달!
+            </div>
+          </div>
+
+          <!-- 자유 전달: 받은 카드함(Inbox) -->
+          <div id="table-free-inbox-wrap" class="hidden flex flex-col items-center gap-2">
+            <button id="btn-draw-inbox" onclick="studentDrawFromInbox()" class="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-emerald-200 transition flex items-center gap-2">
+              <span>📥 받은 카드 가져오기</span>
+              <span id="inbox-count-badge" class="px-2 py-0.5 rounded-full bg-white text-emerald-700 text-xs font-black">0</span>
+            </button>
+            <p class="text-[11px] text-slate-500 font-medium">왼쪽 친구가 넘긴 카드를 터치해 손패로 가져오세요</p>
+          </div>
+
+          <!-- 딩고!! 완성 버튼 -->
+          <button id="btn-call-dingo" onclick="studentCallDingo()" class="hidden mt-2 px-10 py-4 rounded-3xl bg-gradient-to-r from-rose-500 to-orange-500 text-white font-black text-2xl sm:text-3xl shadow-xl animate-dingo cursor-pointer">
+            🔔 딩고!! (DINGO!)
+          </button>
+        </div>
+
+        <!-- 전달 방향 안내 띠 -->
+        <div class="flex justify-between items-center text-[11px] sm:text-xs font-bold text-slate-500 px-1 z-10">
+          <span id="dir-left-label">👈 왼쪽: -</span>
+          <span class="text-indigo-500">시계 방향 전달 ↻</span>
+          <span id="dir-right-label">👉 오른쪽(넘길 곳): -</span>
+        </div>
+      </div>
+
+      <!-- 하단 내 손패 영역 -->
+      <div class="bg-white rounded-3xl p-3 sm:p-5 shadow-md border border-slate-200">
+        <div class="flex items-center justify-between mb-3 px-1">
+          <span id="hand-instruction" class="text-xs sm:text-sm font-extrabold text-slate-700">내 손패 (버릴 카드 1장을 터치하세요)</span>
+          <span id="hand-match-progress" class="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg"></span>
+        </div>
+
+        <!-- 카드 리스트 -->
+        <div id="student-hand-cards" class="grid grid-cols-5 gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]">
+          <!-- JS로 카드 렌더링 -->
+        </div>
+
+        <!-- 넘기기 버튼 -->
+        <div class="flex justify-center">
+          <button id="btn-pass-card" onclick="studentPassSelectedCard()" disabled
+            class="w-full sm:w-auto sm:min-w-[280px] py-3.5 px-6 rounded-2xl bg-slate-200 text-slate-400 font-black text-sm sm:text-base transition cursor-not-allowed">
+            카드를 먼저 선택하세요
+          </button>
+        </div>
+      </div>
+
+      <!-- 순발력 모드 오버레이 (누군가 딩고 외쳤을 때) -->
+      <div id="reflex-overlay" class="hidden fixed inset-0 z-40 bg-rose-600/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+        <p id="reflex-caller-text" class="text-white/90 font-bold text-lg sm:text-xl mb-2">🎉 OOO님이 딩고를 외쳤습니다!</p>
+        <h2 class="text-white font-black text-3xl sm:text-4xl mb-8">빨리 손을 올리세요!!</h2>
+        <button id="btn-reflex-tap" onclick="studentTapReflex()" class="w-56 h-56 sm:w-64 sm:h-64 rounded-full bg-white text-rose-600 font-black text-3xl shadow-2xl active:scale-90 transition flex flex-col items-center justify-center gap-2 animate-dingo">
+          <span class="text-6xl">✋</span>
+          <span>손 올리기!</span>
+        </button>
+        <p id="reflex-done-msg" class="hidden mt-6 text-white font-black text-xl bg-black/25 px-6 py-3 rounded-2xl">
+          ✅ 터치 완료! 다른 친구들을 기다리는 중...
+        </p>
+      </div>
+
+      <!-- 라운드 결과 오버레이 -->
+      <div id="round-result-overlay" class="hidden fixed inset-0 z-40 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-7 text-center animate-pop">
+          <div class="text-5xl mb-2">🏆</div>
+          <h3 id="result-title" class="text-2xl font-black text-slate-900 mb-2">라운드 종료!</h3>
+          <p id="result-desc" class="text-sm font-bold text-indigo-600 bg-indigo-50 rounded-xl p-3 mb-4"></p>
+          <div id="result-scoreboard" class="space-y-2 mb-5 text-left">
+            <!-- 모둠원 점수/칩 현황 -->
+          </div>
+          <p class="text-xs text-slate-400">선생님이 다음 라운드를 시작하면 자동으로 새 카드가 배부됩니다.</p>
+          <button id="btn-result-back-teacher" onclick="returnToTeacherDashboard()" class="hidden mt-4 w-full py-3 rounded-xl bg-indigo-600 text-white font-bold text-sm">
+            👨‍🏫 교사 대시보드로 돌아가 다음 라운드 시작하기
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ==================== JavaScript (Firebase + Game Logic) ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, runTransaction
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. Firebase 초기화 및 인증 (Rule 1, 2, 3 엄격 준수)
+    // =========================================================================
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'classroom-dingo-default';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let isFirebaseReady = false;
+
+    async function initFirebase() {
+      const banner = document.getElementById('connection-banner');
+      const statusText = document.getElementById('connection-status-text');
+      try {
+        // 4단계 적용: 사용자 Firebase 프로젝트(dingo-6838c) 설정 연결
+        const firebaseConfig = {
+          apiKey: "AIzaSyD-pj87gN8pK982wkq9pwQLHwjdiv3fIz8",
+          authDomain: "dingo-6838c.firebaseapp.com",
+          projectId: "dingo-6838c",
+          storageBucket: "dingo-6838c.firebasestorage.app",
+          messagingSenderId: "649176386661",
+          appId: "1:649176386661:web:5e1c654158e72d37130a8c",
+          measurementId: "G-0191LHM2ZG"
+        };
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // Rule 3: 쿼리 전 반드시 인증 완료 (개인 프로젝트 연결 시 익명 로그인 자동 폴백)
+        try {
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            const cred = await signInWithCustomToken(auth, __initial_auth_token);
+            currentUser = cred.user;
+          } else {
+            const cred = await signInAnonymously(auth);
+            currentUser = cred.user;
+          }
+        } catch (authErr) {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+        isFirebaseReady = true;
+        banner.classList.add('hidden');
+        checkUrlParams();
+      } catch (err) {
+        console.error('Firebase Init Error:', err);
+        banner.classList.remove('hidden');
+        statusText.textContent = '⚠️ 실시간 서버 연결에 실패했습니다. 새로고침 후 다시 시도해주세요.';
+      }
+    }
+
+    // Rule 1: 엄격한 공용 경로 반환
+    function getRoomDocRef(code) {
+      return doc(db, 'artifacts', appId, 'public', 'data', 'dingo_rooms', String(code));
+    }
+
+    // =========================================================================
+    // 2. 효과음 시스템 (Tone.js - 외부 URL 없음)
+    // =========================================================================
+    const soundState = {
+      teacher: true,
+      student: false // 학생 태블릿은 교실 소음 방지를 위해 기본 음소거
+    };
+    let synth = null;
+
+    function playSfx(type, role = 'student') {
+      if (!soundState[role]) return;
+      try {
+        if (Tone.context.state !== 'running') Tone.start();
+        if (!synth) synth = new Tone.PolySynth(Tone.Synth).toDestination();
+        const now = Tone.now();
+        if (type === 'pass') {
+          synth.triggerAttackRelease('C5', '16n', now);
+          synth.triggerAttackRelease('E5', '16n', now + 0.06);
+        } else if (type === 'dingo') {
+          synth.triggerAttackRelease(['C5', 'E5', 'G5', 'C6'], '4n', now);
+        } else if (type === 'tap') {
+          synth.triggerAttackRelease('G5', '32n', now);
+        } else if (type === 'start') {
+          synth.triggerAttackRelease('C4', '8n', now);
+          synth.triggerAttackRelease('G4', '8n', now + 0.12);
+          synth.triggerAttackRelease('C5', '4n', now + 0.24);
+        }
+      } catch (e) { /* 오디오 컨텍스트 제한 무시 */ }
+    }
+
+    window.toggleSound = function(role) {
+      soundState[role] = !soundState[role];
+      if (role === 'teacher') {
+        const btn = document.getElementById('dash-sound-btn');
+        btn.textContent = soundState.teacher ? '🔊 효과음 ON' : '🔇 효과음 OFF';
+      } else {
+        const btn = document.getElementById('student-sound-btn');
+        btn.textContent = soundState.student ? '🔊 소리 ON' : '🔇 음소거';
+      }
+      if (soundState[role]) playSfx('tap', role);
+    };
+
+    // =========================================================================
+    // 3. 기본 교육용 프리셋 데이터 & 색상 팔레트
+    // =========================================================================
+    const CATEGORY_COLORS = [
+      { hex: '#ef4444', bg: '#fef2f2', label: '빨강' },
+      { hex: '#3b82f6', bg: '#eff6ff', label: '파랑' },
+      { hex: '#10b981', bg: '#ecfdf5', label: '초록' },
+      { hex: '#f59e0b', bg: '#fffbeb', label: '노랑' },
+      { hex: '#8b5cf6', bg: '#f5f3ff', label: '보라' },
+      { hex: '#ec4899', bg: '#fdf2f8', label: '분홍' }
+    ];
+
+    const PRESETS = [
+      {
+        title: '삼국시대 문화유산',
+        desc: '초5 사회 · 6개 국가/주제',
+        emoji: '🏛️',
+        categories: [
+          { name: '고구려', cards: ['광개토대왕릉비', '장군총', '무용총 수렵도', '수산리 고분벽화', '연가7년명 불상'] },
+          { name: '백제', cards: ['무령왕릉', '금동대향로', '미륵사지 석탑', '정림사지 5층석탑', '서산 마애삼존불'] },
+          { name: '신라', cards: ['첨성대', '천마총 금관', '황룡사 9층목탑', '석굴암', '불국사 다보탑'] },
+          { name: '가야', cards: ['철기 문화', '가야금', '판갑옷과 투구', '굽다리 접시', '대성동 고분군'] },
+          { name: '고려', cards: ['상감 청자', '팔만대장경', '직지심체요절', '월정사 8각석탑', '무량수전'] },
+          { name: '조선', cards: ['훈민정음', '측우기', '앙부일구', '거북선', '수원 화성'] }
+        ]
+      },
+      {
+        title: '동물 친구들 분류',
+        desc: '저학년/레크 · 6개 서식지',
+        emoji: '🦁',
+        categories: [
+          { name: '초원 동물', cards: ['사자', '기린', '얼룩말', '코끼리', '치타'] },
+          { name: '바다 동물', cards: ['돌고래', '상어', '문어', '바다거북', '해파리'] },
+          { name: '하늘 새', cards: ['독수리', '참새', '부엉이', '갈매기', '비둘기'] },
+          { name: '극지방 동물', cards: ['황제펭귄', '북극곰', '바다표범', '북극여우', '일각고래'] },
+          { name: '숲속 동물', cards: ['다람쥐', '너구리', '멧돼지', '사슴', '반달가슴곰'] },
+          { name: '곤충 친구', cards: ['무당벌레', '장수풍뎅이', '사마귀', '나비', '잠자리'] }
+        ]
+      },
+      {
+        title: '필수 영단어 묶음',
+        desc: '초등 영어 · 6개 주제',
+        emoji: '🔤',
+        categories: [
+          { name: 'Fruits', cards: ['Apple', 'Banana', 'Grape', 'Peach', 'Orange'] },
+          { name: 'Colors', cards: ['Red', 'Blue', 'Yellow', 'Green', 'Purple'] },
+          { name: 'School', cards: ['Pencil', 'Book', 'Desk', 'Ruler', 'Eraser'] },
+          { name: 'Weather', cards: ['Sunny', 'Rainy', 'Cloudy', 'Snowy', 'Windy'] },
+          { name: 'Sports', cards: ['Soccer', 'Baseball', 'Tennis', 'Swimming', 'Basketball'] },
+          { name: 'Family', cards: ['Mother', 'Father', 'Sister', 'Brother', 'Grandma'] }
+        ]
+      },
+      {
+        title: '우리 몸과 과학',
+        desc: '초등 과학 · 6개 단원',
+        emoji: '🔬',
+        categories: [
+          { name: '소화 기관', cards: ['입', '식도', '위', '작은창자', '큰창자'] },
+          { name: '태양계 행성', cards: ['수성', '금성', '지구', '화성', '토성'] },
+          { name: '물질의 성질', cards: ['고체', '액체', '기체', '증발', '응결'] },
+          { name: '날씨와 바람', cards: ['기압', '해풍', '육풍', '이슬', '안개'] },
+          { name: '전기와 자석', cards: ['전지', '전구', '스위치', 'N극', 'S극'] },
+          { name: '식물의 구조', cards: ['뿌리', '줄기', '잎', '꽃', '열매'] }
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 4. 앱 전역 상태 (In-Memory)
+    // =========================================================================
+    const appState = {
+      role: null, // 'teacher' | 'student'
+      isTeacherTestingAsStudent: false,
+      roomCode: null,
+      roomData: null,
+      unsubRoom: null,
+      // 교사 제작용 임시 상태
+      draftCardsPerGroup: 5,
+      draftCategories: [],
+      draftSettings: {
+        tempo: 'sync',      // 'sync' | 'free'
+        winRule: 'reflex',  // 'reflex' | 'first'
+        startChips: 3
+      },
+      // 학생 플레이 상태
+      myGroupId: null,
+      myPlayerId: null,
+      myName: '',
+      selectedCardUid: null,
+      lastKnownTurn: 0,
+      lastKnownStatus: '',
+      botTimer: null
+    };
+
+    // =========================================================================
+    // 5. 유틸리티 (Toast, Modal, Clipboard, Shuffle)
+    // =========================================================================
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = {
+        info: 'bg-slate-900 text-white',
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-500 text-white'
+      };
+      el.className = `px-4 py-3 rounded-2xl shadow-xl text-sm font-bold text-center animate-pop pointer-events-auto ${styles[type] || styles.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.3s';
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    function showCustomModal(title, body, buttons) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').textContent = body;
+      const actions = document.getElementById('modal-actions');
+      actions.innerHTML = '';
+      buttons.forEach(btn => {
+        const b = document.createElement('button');
+        b.textContent = btn.label;
+        b.className = btn.className || 'px-4 py-2.5 rounded-xl font-bold text-sm bg-slate-100 text-slate-700';
+        b.onclick = () => {
+          document.getElementById('custom-modal').classList.add('hidden');
+          if (btn.onClick) btn.onClick();
+        };
+        actions.appendChild(b);
+      });
+      document.getElementById('custom-modal').classList.remove('hidden');
+    }
+
+    function copyToClipboard(text, successMsg = '복사되었습니다!') {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg, 'success');
+      } catch (err) {
+        showToast('복사에 실패했습니다. 직접 선택해 복사해주세요.', 'error');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    window.switchView = function(viewId) {
+      ['view-landing', 'view-teacher-setup', 'view-teacher-dashboard', 'view-student-join', 'view-student-game']
+        .forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById(viewId).classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    // =========================================================================
+    // 6. 교사 카드 제작 (T1) & 방 설정 (T2)
+    // =========================================================================
+    window.goToTeacherSetup = function() {
+      appState.role = 'teacher';
+      if (appState.draftCategories.length === 0) {
+        loadPreset(0, false);
+      }
+      renderPresets();
+      renderCardTable();
+      showTeacherStep(1);
+      switchView('view-teacher-setup');
+    };
+
+    function renderPresets() {
+      const wrap = document.getElementById('panel-preset');
+      wrap.innerHTML = PRESETS.map((p, idx) => `
+        <button onclick="loadPreset(${idx})" class="p-3.5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 text-left transition flex items-start gap-3">
+          <span class="text-2xl">${p.emoji}</span>
+          <div>
+            <div class="font-extrabold text-sm text-slate-800">${p.title}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${p.desc}</div>
+          </div>
+        </button>
+      `).join('');
+    }
+
+    window.loadPreset = function(idx, notify = true) {
+      const preset = PRESETS[idx];
+      document.getElementById('card-set-title').value = preset.title;
+      appState.draftCategories = preset.categories.map((c, i) => ({
+        id: 'cat_' + i,
+        name: c.name,
+        color: CATEGORY_COLORS[i % CATEGORY_COLORS.length].hex,
+        cards: [...c.cards]
+      }));
+      renderCardTable();
+      if (notify) showToast(`'${preset.title}' 프리셋을 불러왔습니다.`, 'success');
+    };
+
+    window.switchCardModeTab = function(tab) {
+      ['preset', 'manual', 'ai'].forEach(t => {
+        const btn = document.getElementById('tab-' + t);
+        const panel = document.getElementById('panel-' + t);
+        if (t === tab) {
+          btn.className = 'px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white transition';
+          panel.classList.remove('hidden');
+        } else {
+          btn.className = 'px-4 py-2 rounded-xl text-sm font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+          panel.classList.add('hidden');
+        }
+      });
+    };
+
+    window.changeCardsPerGroup = function(count) {
+      appState.draftCardsPerGroup = count;
+      renderCardTable();
+    };
+
+    function renderCardTable() {
+      const count = appState.draftCardsPerGroup;
+      const thead = document.getElementById('card-table-head');
+      const tbody = document.getElementById('card-table-body');
+
+      let headHtml = `<th class="py-2.5 px-2 w-32">그룹명</th>`;
+      for (let i = 1; i <= count; i++) {
+        headHtml += `<th class="py-2.5 px-1.5">카드 ${i}</th>`;
+      }
+      headHtml += `<th class="py-2.5 px-1 w-10 text-center">삭제</th>`;
+      thead.innerHTML = headHtml;
+
+      tbody.innerHTML = appState.draftCategories.map((cat, rIdx) => {
+        const colorHex = CATEGORY_COLORS[rIdx % CATEGORY_COLORS.length].hex;
+        cat.color = colorHex;
+        let rowHtml = `
+          <tr>
+            <td class="py-2 px-2">
+              <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full shrink-0" style="background:${colorHex}"></span>
+                <input type="text" value="${escapeHtml(cat.name)}" onchange="updateDraftCatName(${rIdx}, this.value)"
+                  placeholder="그룹명" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-bold focus:outline-none focus:border-indigo-500" />
+              </div>
+            </td>
+        `;
+        for (let cIdx = 0; cIdx < count; cIdx++) {
+          const val = cat.cards[cIdx] || '';
+          rowHtml += `
+            <td class="py-2 px-1.5">
+              <input type="text" value="${escapeHtml(val)}" onchange="updateDraftCardText(${rIdx}, ${cIdx}, this.value)"
+                placeholder="단어 ${cIdx + 1}" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-indigo-500" />
+            </td>
+          `;
+        }
+        rowHtml += `
+            <td class="py-2 px-1 text-center">
+              <button onclick="removeCategoryRow(${rIdx})" class="text-slate-400 hover:text-rose-500 font-bold text-base px-1.5" title="그룹 삭제">&times;</button>
+            </td>
+          </tr>
+        `;
+        return rowHtml;
+      }).join('');
+
+      validateMaxPlayers();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    window.updateDraftCatName = function(rIdx, val) {
+      appState.draftCategories[rIdx].name = val.trim();
+    };
+
+    window.updateDraftCardText = function(rIdx, cIdx, val) {
+      appState.draftCategories[rIdx].cards[cIdx] = val.trim();
+    };
+
+    window.addCategoryRow = function() {
+      if (appState.draftCategories.length >= 6) {
+        showToast('그룹은 최대 6개까지 만들 수 있습니다.', 'warning');
+        return;
+      }
+      const idx = appState.draftCategories.length;
+      appState.draftCategories.push({
+        id: 'cat_' + Date.now(),
+        name: `그룹 ${idx + 1}`,
+        color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length].hex,
+        cards: ['', '', '', '', '']
+      });
+      renderCardTable();
+    };
+
+    window.removeCategoryRow = function(rIdx) {
+      if (appState.draftCategories.length <= 2) {
+        showToast('최소 2개 이상의 그룹이 필요합니다.', 'warning');
+        return;
+      }
+      appState.draftCategories.splice(rIdx, 1);
+      renderCardTable();
+    };
+
+    window.clearCardTable = function() {
+      appState.draftCategories = [0, 1, 2, 3].map(i => ({
+        id: 'cat_' + i,
+        name: '',
+        color: CATEGORY_COLORS[i].hex,
+        cards: ['', '', '', '', '']
+      }));
+      document.getElementById('card-set-title').value = '나만의 딩고 세트';
+      renderCardTable();
+    };
+
+    // AI 스마트 붙여넣기
+    window.copyAiPrompt = function() {
+      const topic = document.getElementById('ai-topic').value.trim() || '초등학교 교과 내용';
+      const grade = document.getElementById('ai-grade').value.trim() || '초등학생';
+      const gCount = document.getElementById('ai-group-count').value;
+      const cCount = appState.draftCardsPerGroup;
+
+      const prompt = `[딩고 보드게임 카드 세트 제작 요청]
+대상: ${grade}
+주제: ${topic}
+구성: 서로 구별되는 ${gCount}개의 그룹, 각 그룹당 ${cCount}개의 짧은 단어(또는 핵심 개념)
+
+아래 형식만 정확히 지켜서 다른 설명 없이 답변해 줘.
+형식:
+그룹명1: 단어1, 단어2, 단어3${cCount >= 4 ? ', 단어4' : ''}${cCount >= 5 ? ', 단어5' : ''}
+그룹명2: 단어1, 단어2, 단어3${cCount >= 4 ? ', 단어4' : ''}${cCount >= 5 ? ', 단어5' : ''}`;
+
+      copyToClipboard(prompt, 'AI 프롬프트가 복사되었습니다! ChatGPT나 Gemini에 붙여넣으세요.');
+    };
+
+    window.parseAiResult = function() {
+      const raw = document.getElementById('ai-paste-input').value.trim();
+      if (!raw) {
+        showToast('AI 답변을 먼저 붙여넣어 주세요.', 'warning');
+        return;
+      }
+      const lines = raw.split('\n').map(l => l.trim()).filter(l => l.includes(':'));
+      if (lines.length < 2) {
+        showToast('`그룹명: 단어1, 단어2...` 형식으로 2줄 이상 입력해 주세요.', 'error');
+        return;
+      }
+      const parsed = [];
+      lines.slice(0, 6).forEach((line, idx) => {
+        const colonIdx = line.indexOf(':');
+        const catName = line.slice(0, colonIdx).replace(/^[-*\d.\s]+/, '').trim();
+        const cards = line.slice(colonIdx + 1).split(',').map(s => s.trim()).filter(Boolean);
+        if (catName && cards.length > 0) {
+          while (cards.length < 5) cards.push('');
+          parsed.push({
+            id: 'cat_' + idx,
+            name: catName,
+            color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length].hex,
+            cards: cards.slice(0, 5)
+          });
+        }
+      });
+
+      if (parsed.length < 2) {
+        showToast('유효한 그룹을 2개 이상 찾지 못했습니다.', 'error');
+        return;
+      }
+      appState.draftCategories = parsed;
+      const topicVal = document.getElementById('ai-topic').value.trim();
+      if (topicVal) document.getElementById('card-set-title').value = topicVal;
+      renderCardTable();
+      showToast(`${parsed.length}개 그룹이 표에 자동 입력되었습니다!`, 'success');
+    };
+
+    // 세트 공유/불러오기 모달
+    window.openShareSetModal = function() {
+      const payload = {
+        title: document.getElementById('card-set-title').value.trim() || '딩고 세트',
+        cardsPerGroup: appState.draftCardsPerGroup,
+        categories: appState.draftCategories.map(c => ({
+          name: c.name,
+          cards: c.cards.slice(0, appState.draftCardsPerGroup)
+        }))
+      };
+      document.getElementById('share-set-textarea').value = JSON.stringify(payload);
+      document.getElementById('share-set-modal').classList.remove('hidden');
+    };
+
+    window.closeShareSetModal = function() {
+      document.getElementById('share-set-modal').classList.add('hidden');
+    };
+
+    window.copyShareSetCode = function() {
+      const val = document.getElementById('share-set-textarea').value;
+      copyToClipboard(val, '카드 세트 코드가 복사되었습니다!');
+    };
+
+    window.importShareSetCode = function() {
+      try {
+        const raw = document.getElementById('share-set-textarea').value.trim();
+        const parsed = JSON.parse(raw);
+        if (!parsed.categories || parsed.categories.length < 2) throw new Error();
+        document.getElementById('card-set-title').value = parsed.title || '불러온 세트';
+        appState.draftCardsPerGroup = parsed.cardsPerGroup === 4 ? 4 : 5;
+        document.getElementById('cards-per-group-select').value = String(appState.draftCardsPerGroup);
+        appState.draftCategories = parsed.categories.slice(0, 6).map((c, idx) => ({
+          id: 'cat_' + idx,
+          name: c.name || `그룹 ${idx + 1}`,
+          color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length].hex,
+          cards: [...(c.cards || []), '', '', '', '', ''].slice(0, 5)
+        }));
+        renderCardTable();
+        closeShareSetModal();
+        showToast('카드 세트를 성공적으로 불러왔습니다!', 'success');
+      } catch (e) {
+        showToast('올바른 세트 코드(JSON)가 아닙니다.', 'error');
+      }
+    };
+
+    // 스텝 전환 & 규칙 설정
+    window.showTeacherStep = function(step) {
+      const s1 = document.getElementById('teacher-step-1');
+      const s2 = document.getElementById('teacher-step-2');
+      const b1 = document.getElementById('step-btn-1');
+      const b2 = document.getElementById('step-btn-2');
+      if (step === 1) {
+        s1.classList.remove('hidden');
+        s2.classList.add('hidden');
+        b1.className = 'py-2.5 rounded-xl font-bold text-sm transition bg-white text-indigo-700 shadow-sm';
+        b2.className = 'py-2.5 rounded-xl font-bold text-sm transition text-slate-600 hover:text-slate-900';
+      } else {
+        if (!validateCardSet()) return;
+        s1.classList.add('hidden');
+        s2.classList.remove('hidden');
+        b2.className = 'py-2.5 rounded-xl font-bold text-sm transition bg-white text-indigo-700 shadow-sm';
+        b1.className = 'py-2.5 rounded-xl font-bold text-sm transition text-slate-600 hover:text-slate-900';
+        validateMaxPlayers();
+      }
+    };
+
+    function validateCardSet() {
+      const cCount = appState.draftCardsPerGroup;
+      if (appState.draftCategories.length < 2) {
+        showToast('최소 2개 이상의 그룹이 필요합니다.', 'error');
+        return false;
+      }
+      for (let i = 0; i < appState.draftCategories.length; i++) {
+        const cat = appState.draftCategories[i];
+        if (!cat.name.trim()) {
+          showToast(`${i + 1}번째 그룹의 이름을 입력해 주세요.`, 'error');
+          return false;
+        }
+        for (let j = 0; j < cCount; j++) {
+          if (!cat.cards[j] || !cat.cards[j].trim()) {
+            showToast(`'${cat.name}' 그룹의 ${j + 1}번째 카드가 비어 있습니다.`, 'error');
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    window.updateMaxPlayersLabel = function(val) {
+      document.getElementById('label-max-players').textContent = val + '명';
+      validateMaxPlayers();
+    };
+
+    function validateMaxPlayers() {
+      const maxP = Number(document.getElementById('setting-max-players').value);
+      const warn = document.getElementById('max-players-warning');
+      const btn = document.getElementById('btn-create-room');
+      if (maxP > appState.draftCategories.length) {
+        warn.classList.remove('hidden');
+        btn.disabled = true;
+        btn.classList.add('opacity-50', 'cursor-not-allowed');
+      } else {
+        warn.classList.add('hidden');
+        btn.disabled = false;
+        btn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+    }
+
+    window.selectSetting = function(key, value) {
+      appState.draftSettings[key] = value;
+      if (key === 'tempo') {
+        styleToggleBtn('opt-tempo-sync', value === 'sync');
+        styleToggleBtn('opt-tempo-free', value === 'free');
+      } else if (key === 'winRule') {
+        styleToggleBtn('opt-win-reflex', value === 'reflex');
+        styleToggleBtn('opt-win-first', value === 'first');
+        document.getElementById('setting-chips-wrap').classList.toggle('hidden', value !== 'reflex');
+      } else if (key === 'startChips') {
+        document.getElementById('opt-chips-3').className = value === 3
+          ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-indigo-600 text-white'
+          : 'px-4 py-1.5 rounded-xl text-sm font-bold bg-slate-100 text-slate-600';
+        document.getElementById('opt-chips-5').className = value === 5
+          ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-indigo-600 text-white'
+          : 'px-4 py-1.5 rounded-xl text-sm font-bold bg-slate-100 text-slate-600';
+      }
+    };
+
+    function styleToggleBtn(id, active) {
+      const el = document.getElementById(id);
+      if (active) {
+        el.className = 'p-3.5 rounded-2xl border-2 border-indigo-600 bg-indigo-50 text-left transition';
+      } else {
+        el.className = 'p-3.5 rounded-2xl border-2 border-slate-200 bg-white text-left hover:border-slate-300 transition';
+      }
+    }
+
+    // =========================================================================
+    // 7. 학급 방 생성 및 Firestore 실시간 구독
+    // =========================================================================
+    window.createClassroomRoom = async function() {
+      if (!isFirebaseReady || !currentUser) {
+        showToast('서버 연결 중입니다. 잠시 후 다시 시도해주세요.', 'warning');
+        return;
+      }
+      if (!validateCardSet()) return;
+
+      const groupCount = Number(document.getElementById('setting-group-count').value);
+      const maxPlayers = Number(document.getElementById('setting-max-players').value);
+      const colorHint = document.getElementById('setting-color-hint').checked;
+      const cardsPerGroup = appState.draftCardsPerGroup;
+      const title = document.getElementById('card-set-title').value.trim() || '교실 딩고';
+
+      // 6자리 방 코드 생성
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const groups = {};
+      for (let i = 1; i <= groupCount; i++) {
+        groups[String(i)] = {
+          id: i,
+          status: 'waiting', // 'waiting' | 'playing' | 'dingo_reflex' | 'round_over'
+          round: 1,
+          turnCount: 0,
+          players: [],
+          dingoWinnerId: null,
+          dingoWinnerName: null,
+          dingoTime: null,
+          lastResultMsg: ''
+        };
+      }
+
+      const roomPayload = {
+        code,
+        hostId: currentUser.uid,
+        createdAt: Date.now(),
+        status: 'lobby', // 'lobby' | 'playing' | 'paused'
+        round: 1,
+        settings: {
+          groupCount,
+          maxPlayers,
+          tempo: appState.draftSettings.tempo,
+          winRule: appState.draftSettings.winRule,
+          colorHint,
+          startChips: appState.draftSettings.startChips,
+          cardsPerGroup
+        },
+        cardSet: {
+          title,
+          categories: appState.draftCategories.map((c, idx) => ({
+            id: 'cat_' + idx,
+            name: c.name,
+            color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length].hex,
+            cards: c.cards.slice(0, cardsPerGroup)
+          }))
+        },
+        groups
+      };
+
+      try {
+        await setDoc(getRoomDocRef(code), roomPayload);
+        appState.role = 'teacher';
+        appState.roomCode = code;
+        subscribeToRoom(code);
+        switchView('view-teacher-dashboard');
+        showToast(`학급 방(${code})이 개설되었습니다!`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('방 생성 중 오류가 발생했습니다.', 'error');
+      }
+    };
+
+    function subscribeToRoom(code) {
+      if (appState.unsubRoom) {
+        appState.unsubRoom();
+        appState.unsubRoom = null;
+      }
+      if (!currentUser) return;
+
+      appState.unsubRoom = onSnapshot(
+        getRoomDocRef(code),
+        (snap) => {
+          if (!snap.exists()) {
+            showToast('선생님이 방을 종료했습니다.', 'info');
+            stopBotLoop();
+            if (appState.unsubRoom) appState.unsubRoom();
+            appState.roomData = null;
+            switchView('view-landing');
+            return;
+          }
+          const prevData = appState.roomData;
+          appState.roomData = snap.data();
+
+          if (appState.role === 'teacher' && !appState.isTeacherTestingAsStudent) {
+            renderTeacherDashboard(prevData);
+          } else if (appState.role === 'student' || appState.isTeacherTestingAsStudent) {
+            if (!appState.myGroupId) {
+              renderStudentJoinGroups();
+            } else {
+              renderStudentGame(prevData);
+            }
+          }
+          manageBotLoop();
+        },
+        (error) => {
+          console.error('Room onSnapshot error:', error);
+          showToast('실시간 동기화 중 오류가 발생했습니다.', 'error');
+        }
+      );
+    }
+
+    // =========================================================================
+    // 8. 교사 실시간 대시보드 (T3)
+    // =========================================================================
+    function renderTeacherDashboard(prevData) {
+      const room = appState.roomData;
+      if (!room) return;
+
+      document.getElementById('dash-room-code').textContent = room.code;
+      document.getElementById('dash-set-title').textContent = room.cardSet.title;
+
+      // 규칙 뱃지
+      const badges = [
+        room.settings.tempo === 'sync' ? '🔄 동시 전달' : '⚡ 자유 전달',
+        room.settings.winRule === 'reflex' ? `✋ 순발력(칩 ${room.settings.startChips}개)` : '🏆 선착순 승점',
+        room.settings.colorHint ? '🎨 색상 힌트 ON' : '힌트 OFF',
+        `👥 모둠당 ${room.settings.maxPlayers}명`
+      ];
+      document.getElementById('dash-rule-badges').innerHTML = badges.map(b =>
+        `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold">${b}</span>`
+      ).join('');
+
+      // 전체 인원 및 상태
+      let totalPlayers = 0;
+      const groupKeys = Object.keys(room.groups).sort((a, b) => Number(a) - Number(b));
+      groupKeys.forEach(k => { totalPlayers += room.groups[k].players.length; });
+
+      document.getElementById('dash-player-count').textContent = `총 ${totalPlayers}명 참여 중 (라운드 ${room.round})`;
+      const statusMap = { lobby: '입장 대기 중', playing: '게임 진행 중 🟢', paused: '일시정지 ⏸' };
+      document.getElementById('dash-room-status-badge').textContent = statusMap[room.status] || room.status;
+
+      // 컨트롤 버튼 가시성
+      const btnStart = document.getElementById('btn-start-all');
+      const btnNext = document.getElementById('btn-next-round');
+      const btnPause = document.getElementById('btn-pause-all');
+      if (room.status === 'lobby') {
+        btnStart.classList.remove('hidden');
+        btnNext.classList.add('hidden');
+        btnPause.classList.add('hidden');
+      } else {
+        btnStart.classList.add('hidden');
+        btnNext.classList.remove('hidden');
+        btnPause.classList.remove('hidden');
+        btnPause.textContent = room.status === 'paused' ? '▶ 재개하기' : '⏸ 일시정지';
+      }
+
+      // 딩고 달성 효과음 감지
+      if (prevData) {
+        groupKeys.forEach(k => {
+          if (prevData.groups[k]?.status !== 'round_over' && room.groups[k].status === 'round_over') {
+            playSfx('dingo', 'teacher');
+            showToast(`${k}모둠 ${room.groups[k].dingoWinnerName}님 딩고 성공! 🎉`, 'success');
+          }
+        });
+      }
+
+      // 모둠 카드 그리드 렌더링
+      const grid = document.getElementById('dash-groups-grid');
+      grid.innerHTML = groupKeys.map(k => {
+        const g = room.groups[k];
+        const isFull = g.players.length >= room.settings.maxPlayers;
+        const canStart = g.players.length >= 2;
+
+        let statusBadge = `<span class="text-xs font-bold text-slate-400">대기 중</span>`;
+        if (g.status === 'playing') statusBadge = `<span class="text-xs font-bold text-emerald-600">🔥 진행 중</span>`;
+        else if (g.status === 'dingo_reflex') statusBadge = `<span class="text-xs font-black text-rose-600 animate-pulse">✋ 순발력 대결!</span>`;
+        else if (g.status === 'round_over') statusBadge = `<span class="text-xs font-black text-indigo-600">🏆 ${escapeHtml(g.dingoWinnerName)} 딩고!</span>`;
+
+        const playersHtml = g.players.length === 0
+          ? `<div class="py-5 text-center text-xs text-slate-400">아직 입장한 학생이 없습니다.</div>`
+          : `<div class="flex flex-wrap gap-1.5 my-2">
+              ${g.players.map(p => {
+                const stat = room.settings.winRule === 'reflex' ? `🪙${p.chips}` : `⭐${p.score}`;
+                return `
+                  <button onclick="openManagePlayerModal('${k}', '${p.id}')"
+                    class="px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-1.5 transition">
+                    <span>${p.isBot ? '🤖' : '👤'} ${escapeHtml(p.name)}</span>
+                    <span class="text-amber-600">${stat}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>`;
+
+        return `
+          <div class="bg-white rounded-3xl p-4 shadow-sm border ${g.status === 'round_over' ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200'} flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-black text-base text-slate-900">${k}모둠</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${isFull ? 'bg-emerald-100 text-emerald-700' : canStart ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'}">
+                    ${g.players.length}/${room.settings.maxPlayers}명
+                  </span>
+                </div>
+                ${statusBadge}
+              </div>
+              ${playersHtml}
+              ${g.lastResultMsg && g.status === 'round_over' ? `<p class="text-[11px] font-bold text-indigo-600 bg-indigo-50 rounded-xl px-2.5 py-1.5 mt-1">${escapeHtml(g.lastResultMsg)}</p>` : ''}
+            </div>
+
+            <div class="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-slate-100">
+              ${!isFull && room.status === 'lobby' ? `
+                <button onclick="teacherAddBot('${k}')" class="flex-1 py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] transition">
+                  +🤖 봇 채우기
+                </button>
+              ` : ''}
+              ${(!isFull || g.players.some(p => p.id === currentUser?.uid)) ? `
+                <button onclick="teacherJoinAsStudent('${k}')" class="flex-1 py-1.5 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] transition">
+                  👀 학생 시점 체험
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 봇 추가 (테스트 및 홀수 인원 보조)
+    window.teacherAddBot = async function(groupId) {
+      if (!currentUser || !appState.roomCode) return;
+      const botNames = ['딩고봇', '알파봇', '스피드봇', '똑똑봇', '번개봇', '천재봇'];
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const group = data.groups[groupId];
+          if (group.players.length >= data.settings.maxPlayers) return;
+          const usedNames = group.players.map(p => p.name);
+          const name = botNames.find(n => !usedNames.includes(n)) || `봇${group.players.length + 1}`;
+          group.players.push({
+            id: 'bot_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+            name,
+            isBot: true,
+            chips: data.settings.startChips,
+            score: 0,
+            hand: [],
+            inbox: [],
+            selectedCardUid: null,
+            readyToPass: false,
+            reflexTime: null
+          });
+          tx.update(ref, { [`groups.${groupId}`]: group });
+        });
+      } catch (e) { console.error(e); }
+    };
+
+    // 교사가 직접 학생 시점으로 체험하기
+    window.teacherJoinAsStudent = async function(groupId) {
+      if (!currentUser || !appState.roomCode) return;
+      const myUid = currentUser.uid;
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const group = data.groups[groupId];
+          const exists = group.players.some(p => p.id === myUid);
+          if (!exists) {
+            if (group.players.length >= data.settings.maxPlayers) {
+              throw new Error('모둠 정원이 가득 찼습니다.');
+            }
+            group.players.push({
+              id: myUid,
+              name: '선생님(체험)',
+              isBot: false,
+              chips: data.settings.startChips,
+              score: 0,
+              hand: [],
+              inbox: [],
+              selectedCardUid: null,
+              readyToPass: false,
+              reflexTime: null
+            });
+            tx.update(ref, { [`groups.${groupId}`]: group });
+          }
+        });
+        appState.isTeacherTestingAsStudent = true;
+        appState.myGroupId = String(groupId);
+        appState.myPlayerId = myUid;
+        appState.myName = '선생님(체험)';
+        document.getElementById('btn-back-to-teacher').classList.remove('hidden');
+        document.getElementById('btn-result-back-teacher').classList.remove('hidden');
+        switchView('view-student-game');
+        renderStudentGame(null);
+      } catch (err) {
+        showToast(err.message || '입장에 실패했습니다.', 'error');
+      }
+    };
+
+    window.returnToTeacherDashboard = function() {
+      appState.isTeacherTestingAsStudent = false;
+      appState.myGroupId = null;
+      document.getElementById('reflex-overlay').classList.add('hidden');
+      document.getElementById('round-result-overlay').classList.add('hidden');
+      switchView('view-teacher-dashboard');
+      renderTeacherDashboard(null);
+    };
+
+    // 학생 관리 (내보내기)
+    window.openManagePlayerModal = function(groupId, playerId) {
+      const room = appState.roomData;
+      const group = room.groups[groupId];
+      const player = group.players.find(p => p.id === playerId);
+      if (!player) return;
+
+      showCustomModal(
+        `👤 ${player.name} 관리 (${groupId}모둠)`,
+        '이 참가자를 모둠에서 내보낼 수 있습니다.',
+        [
+          { label: '취소', className: 'px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm' },
+          {
+            label: '모둠에서 내보내기',
+            className: 'px-4 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-sm',
+            onClick: async () => {
+              await runTransaction(db, async (tx) => {
+                const ref = getRoomDocRef(appState.roomCode);
+                const snap = await tx.get(ref);
+                if (!snap.exists()) return;
+                const d = snap.data();
+                d.groups[groupId].players = d.groups[groupId].players.filter(p => p.id !== playerId);
+                tx.update(ref, { [`groups.${groupId}`]: d.groups[groupId] });
+              });
+              showToast(`${player.name}님을 내보냈습니다.`, 'info');
+            }
+          }
+        ]
+      );
+    };
+
+    // 카드 배부 로직 (초기 완성 방지 포함)
+    function dealCardsToGroup(group, cardSet, cardsPerGroup) {
+      const playerCount = group.players.length;
+      if (playerCount < 2) return group;
+
+      // 인원수만큼 카테고리 선택
+      const chosenCats = shuffleArray(cardSet.categories).slice(0, playerCount);
+      let deck = [];
+      chosenCats.forEach(cat => {
+        cat.cards.slice(0, cardsPerGroup).forEach((text, idx) => {
+          deck.push({
+            uid: `${cat.id}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            catId: cat.id,
+            catName: cat.name,
+            color: cat.color,
+            text
+          });
+        });
+      });
+
+      // 시작하자마자 딩고 완성되는 경우 방지 (최대 10회 재셔플)
+      let hands = [];
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const shuffled = shuffleArray(deck);
+        hands = [];
+        let hasInstantDingo = false;
+        for (let i = 0; i < playerCount; i++) {
+          const h = shuffled.slice(i * cardsPerGroup, (i + 1) * cardsPerGroup);
+          if (h.every(c => c.catId === h[0].catId)) hasInstantDingo = true;
+          hands.push(h);
+        }
+        if (!hasInstantDingo) break;
+      }
+
+      group.players.forEach((p, idx) => {
+        p.hand = hands[idx];
+        p.inbox = [];
+        p.selectedCardUid = null;
+        p.readyToPass = false;
+        p.reflexTime = null;
+      });
+      group.status = 'playing';
+      group.turnCount = 0;
+      group.dingoWinnerId = null;
+      group.dingoWinnerName = null;
+      group.dingoTime = null;
+      group.lastResultMsg = '';
+      return group;
+    }
+
+    // 전체 모둠 시작
+    window.teacherStartAllGroups = async function() {
+      if (!currentUser || !appState.roomCode) return;
+      const room = appState.roomData;
+      const readyGroups = Object.values(room.groups).filter(g => g.players.length >= 2);
+      if (readyGroups.length === 0) {
+        showToast('최소 2명 이상 모인 모둠이 1개 이상 있어야 시작할 수 있습니다!', 'warning');
+        return;
+      }
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          Object.keys(data.groups).forEach(k => {
+            if (data.groups[k].players.length >= 2) {
+              data.groups[k] = dealCardsToGroup(data.groups[k], data.cardSet, data.settings.cardsPerGroup);
+              data.groups[k].round = 1;
+            }
+          });
+          tx.update(ref, { status: 'playing', round: 1, groups: data.groups });
+        });
+        playSfx('start', 'teacher');
+        showToast('전체 모둠 게임이 시작되었습니다! 🚀', 'success');
+      } catch (e) {
+        console.error(e);
+        showToast('게임 시작 중 오류가 발생했습니다.', 'error');
+      }
+    };
+
+    // 다음 라운드 시작
+    window.teacherNextRoundAll = async function() {
+      if (!currentUser || !appState.roomCode) return;
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const nextRound = (data.round || 1) + 1;
+          Object.keys(data.groups).forEach(k => {
+            if (data.groups[k].players.length >= 2) {
+              data.groups[k] = dealCardsToGroup(data.groups[k], data.cardSet, data.settings.cardsPerGroup);
+              data.groups[k].round = nextRound;
+            }
+          });
+          tx.update(ref, { status: 'playing', round: nextRound, groups: data.groups });
+        });
+        playSfx('start', 'teacher');
+        showToast('다음 라운드 카드가 배부되었습니다!', 'success');
+      } catch (e) { console.error(e); }
+    };
+
+    // 일시정지 토글
+    window.teacherTogglePause = async function() {
+      if (!currentUser || !appState.roomCode) return;
+      const nextStatus = appState.roomData.status === 'paused' ? 'playing' : 'paused';
+      await updateDoc(getRoomDocRef(appState.roomCode), { status: nextStatus });
+    };
+
+    // 방 종료
+    window.confirmCloseRoom = function() {
+      showCustomModal(
+        '학급 방을 종료할까요?',
+        '방을 종료하면 접속 중인 모든 학생이 홈 화면으로 이동합니다.',
+        [
+          { label: '취소', className: 'px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm' },
+          {
+            label: '방 종료하기',
+            className: 'px-4 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-sm',
+            onClick: async () => {
+              stopBotLoop();
+              if (appState.unsubRoom) appState.unsubRoom();
+              try { await deleteDoc(getRoomDocRef(appState.roomCode)); } catch (e) {}
+              appState.roomCode = null;
+              appState.roomData = null;
+              switchView('view-landing');
+              showToast('학급 방이 종료되었습니다.', 'info');
+            }
+          }
+        ]
+      );
+    };
+
+    // QR 및 링크 복사
+    window.openQrModal = function() {
+      const code = appState.roomCode;
+      document.getElementById('qr-modal-code').textContent = code;
+      const container = document.getElementById('qr-code-container');
+      container.innerHTML = '';
+      const joinUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
+      try {
+        new QRCode(container, { text: joinUrl, width: 200, height: 200, colorDark: '#1e1b4b', colorLight: '#ffffff' });
+      } catch (e) {
+        container.innerHTML = `<p class="text-xs text-slate-500">코드 입력으로 접속하세요: ${code}</p>`;
+      }
+      document.getElementById('qr-modal').classList.remove('hidden');
+    };
+
+    window.closeQrModal = function() {
+      document.getElementById('qr-modal').classList.add('hidden');
+    };
+
+    window.copyRoomJoinLink = function() {
+      const joinUrl = `${window.location.origin}${window.location.pathname}?room=${appState.roomCode}`;
+      copyToClipboard(joinUrl, '입장 링크가 복사되었습니다!');
+    };
+
+    // =========================================================================
+    // 9. 학생 입장 (S1)
+    // =========================================================================
+    function checkUrlParams() {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      if (roomParam && roomParam.length === 6) {
+        document.getElementById('landing-room-code').value = roomParam;
+        studentLookupRoom();
+      }
+    }
+
+    window.studentLookupRoom = async function() {
+      if (!isFirebaseReady || !currentUser) {
+        showToast('서버에 연결 중입니다. 잠시 후 눌러주세요.', 'warning');
+        return;
+      }
+      const code = document.getElementById('landing-room-code').value.trim();
+      if (!/^\d{6}$/.test(code)) {
+        showToast('6자리 숫자 방 코드를 정확히 입력해 주세요.', 'error');
+        return;
+      }
+      try {
+        const snap = await getDoc(getRoomDocRef(code));
+        if (!snap.exists()) {
+          showToast('존재하지 않는 방 코드입니다. 다시 확인해 주세요.', 'error');
+          return;
+        }
+        appState.role = 'student';
+        appState.isTeacherTestingAsStudent = false;
+        appState.roomCode = code;
+        appState.myGroupId = null;
+        document.getElementById('join-room-code').textContent = code;
+        subscribeToRoom(code);
+        switchView('view-student-join');
+      } catch (e) {
+        console.error(e);
+        showToast('방 조회 중 오류가 발생했습니다.', 'error');
+      }
+    };
+
+    function renderStudentJoinGroups() {
+      const room = appState.roomData;
+      if (!room) return;
+      document.getElementById('join-set-title').textContent = room.cardSet.title;
+      const list = document.getElementById('join-groups-list');
+      const keys = Object.keys(room.groups).sort((a, b) => Number(a) - Number(b));
+
+      list.innerHTML = keys.map(k => {
+        const g = room.groups[k];
+        const isFull = g.players.length >= room.settings.maxPlayers;
+        const disabled = isFull || room.status !== 'lobby';
+        return `
+          <button onclick="studentSelectGroup('${k}')" ${disabled ? 'disabled' : ''}
+            class="p-4 rounded-2xl border-2 text-left transition ${disabled
+              ? 'border-slate-100 bg-slate-50 text-slate-400 cursor-not-allowed'
+              : 'border-slate-200 bg-white hover:border-emerald-500 hover:bg-emerald-50/40 active:scale-95'}">
+            <div class="flex justify-between items-center mb-1">
+              <span class="font-black text-base text-slate-900">${k}모둠</span>
+              <span class="text-xs font-bold ${isFull ? 'text-rose-500' : 'text-emerald-600'}">
+                ${isFull ? '마감' : `${g.players.length}/${room.settings.maxPlayers}명`}
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-500 truncate">
+              ${g.players.length > 0 ? g.players.map(p => p.name).join(', ') : '빈 모둠'}
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    window.studentSelectGroup = async function(groupId) {
+      const name = document.getElementById('student-name-input').value.trim();
+      if (!name) {
+        showToast('먼저 내 이름을 입력해 주세요!', 'warning');
+        document.getElementById('student-name-input').focus();
+        return;
+      }
+      if (!currentUser) return;
+      const myUid = currentUser.uid;
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) throw new Error('방이 종료되었습니다.');
+          const data = snap.data();
+          const group = data.groups[groupId];
+          if (group.players.length >= data.settings.maxPlayers && !group.players.some(p => p.id === myUid)) {
+            throw new Error('이미 정원이 가득 찬 모둠입니다.');
+          }
+          if (!group.players.some(p => p.id === myUid)) {
+            group.players.push({
+              id: myUid,
+              name,
+              isBot: false,
+              chips: data.settings.startChips,
+              score: 0,
+              hand: [],
+              inbox: [],
+              selectedCardUid: null,
+              readyToPass: false,
+              reflexTime: null
+            });
+            tx.update(ref, { [`groups.${groupId}`]: group });
+          }
+        });
+        appState.myGroupId = String(groupId);
+        appState.myPlayerId = myUid;
+        appState.myName = name;
+        document.getElementById('btn-back-to-teacher').classList.add('hidden');
+        document.getElementById('btn-result-back-teacher').classList.add('hidden');
+        switchView('view-student-game');
+        renderStudentGame(null);
+      } catch (err) {
+        showToast(err.message || '입장에 실패했습니다.', 'error');
+      }
+    };
+
+    // =========================================================================
+    // 10. 학생 인게임 화면 렌더링 및 플레이 액션 (S2 + S3)
+    // =========================================================================
+    function renderStudentGame(prevData) {
+      const room = appState.roomData;
+      if (!room || !appState.myGroupId) return;
+      const group = room.groups[appState.myGroupId];
+      if (!group) return;
+
+      const myIdx = group.players.findIndex(p => p.id === appState.myPlayerId);
+      if (myIdx === -1) {
+        showToast('모둠에서 퇴장되었습니다.', 'info');
+        appState.myGroupId = null;
+        if (appState.isTeacherTestingAsStudent) {
+          returnToTeacherDashboard();
+        } else {
+          switchView('view-student-join');
+        }
+        return;
+      }
+
+      const me = group.players[myIdx];
+      const n = group.players.length;
+      const rightIdx = (myIdx + 1) % n;
+      const leftIdx = (myIdx - 1 + n) % n;
+      const rightPlayer = group.players[rightIdx];
+      const leftPlayer = group.players[leftIdx];
+
+      // 일시정지 오버레이
+      document.getElementById('student-pause-overlay').classList.toggle('hidden', room.status !== 'paused');
+
+      // 상단 HUD
+      document.getElementById('hud-group-badge').textContent = `${appState.myGroupId}모둠`;
+      document.getElementById('hud-round-badge').textContent = `라운드 ${group.round}`;
+      document.getElementById('hud-my-stat').textContent = room.settings.winRule === 'reflex'
+        ? `🪙 칩 ${me.chips}개`
+        : `⭐ 승점 ${me.score}점`;
+      document.getElementById('hud-rule-text').textContent =
+        `${room.settings.tempo === 'sync' ? '동시 전달' : '자유 전달'} · ${room.settings.winRule === 'reflex' ? '순발력' : '선착순'}`;
+
+      // 방향 표시
+      document.getElementById('dir-left-label').textContent = n >= 2 ? `👈 받는 곳: ${leftPlayer.name}` : '👈 받는 곳: 대기 중';
+      document.getElementById('dir-right-label').textContent = n >= 2 ? `👉 넘길 곳: ${rightPlayer.name}` : '👉 넘길 곳: 대기 중';
+
+      // 다른 모둠원들 렌더링 (나를 제외한 시계방향 순서)
+      const othersContainer = document.getElementById('table-other-players');
+      const orderedOthers = [];
+      for (let step = 1; step < n; step++) {
+        const idx = (myIdx + step) % n;
+        const p = group.players[idx];
+        let tag = '';
+        if (idx === rightIdx && idx === leftIdx) tag = '↔️ 주고받는 친구';
+        else if (idx === rightIdx) tag = '👉 내가 넘길 친구';
+        else if (idx === leftIdx) tag = '👈 나에게 주는 친구';
+        orderedOthers.push({ p, tag });
+      }
+
+      othersContainer.innerHTML = orderedOthers.length === 0
+        ? `<div class="text-xs text-slate-400 font-bold py-2">다른 모둠원이 입장하길 기다리는 중...</div>`
+        : orderedOthers.map(({ p, tag }) => {
+            const stat = room.settings.winRule === 'reflex' ? `🪙${p.chips}` : `⭐${p.score}`;
+            const syncBadge = (group.status === 'playing' && room.settings.tempo === 'sync')
+              ? (p.readyToPass ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-black">준비완료 ✅</span>`
+                               : `<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold">고르는 중...</span>`)
+              : '';
+            const inboxBadge = (group.status === 'playing' && room.settings.tempo === 'free' && p.inbox?.length > 0)
+              ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-bold">📥대기 ${p.inbox.length}</span>`
+              : '';
+            return `
+              <div class="bg-white/95 rounded-2xl px-3.5 py-2.5 shadow-sm border ${tag.includes('넘길') || tag.includes('주고받는') ? 'border-indigo-300 ring-2 ring-indigo-100' : 'border-slate-200'} min-w-[115px] text-center">
+                ${tag ? `<div class="text-[10px] font-extrabold text-indigo-600 mb-0.5">${tag}</div>` : ''}
+                <div class="font-extrabold text-xs sm:text-sm text-slate-800">${p.isBot ? '🤖' : '👤'} ${escapeHtml(p.name)}</div>
+                <div class="flex items-center justify-center gap-1.5 mt-1">
+                  <span class="text-[11px] font-bold text-amber-600">${stat}</span>
+                  ${syncBadge}
+                  ${inboxBadge}
+                </div>
+              </div>
+            `;
+          }).join('');
+
+      // 동시 전달 애니메이션 트리거 감지
+      if (group.status === 'playing' && group.turnCount > appState.lastKnownTurn) {
+        appState.lastKnownTurn = group.turnCount;
+        appState.selectedCardUid = null;
+        playSfx('pass', 'student');
+        const pop = document.getElementById('sync-countdown-pop');
+        pop.classList.remove('hidden');
+        setTimeout(() => pop.classList.add('hidden'), 1100);
+      }
+
+      // 새 라운드 시작 시 선택 초기화
+      if (appState.lastKnownStatus !== 'playing' && group.status === 'playing') {
+        appState.selectedCardUid = null;
+        appState.lastKnownTurn = group.turnCount || 0;
+        playSfx('start', 'student');
+      }
+      appState.lastKnownStatus = group.status;
+
+      // 테이블 중앙 상태 표시
+      const waitingBox = document.getElementById('table-waiting-box');
+      const syncStatus = document.getElementById('table-sync-status');
+      const freeInboxWrap = document.getElementById('table-free-inbox-wrap');
+      const btnDingo = document.getElementById('btn-call-dingo');
+
+      const isDingoReady = checkDingoReady(me.hand, room.settings.cardsPerGroup);
+
+      if (group.status === 'waiting') {
+        waitingBox.classList.remove('hidden');
+        syncStatus.classList.add('hidden');
+        freeInboxWrap.classList.add('hidden');
+        btnDingo.classList.add('hidden');
+        document.getElementById('table-waiting-sub').textContent =
+          `규칙: ${room.settings.tempo === 'sync' ? '모두 고르면 동시에 넘기기' : '기다리지 않고 자유롭게 넘기기'} / ${room.settings.winRule === 'reflex' ? '딩고 후 가장 늦게 손 올리면 칩 -1' : '가장 먼저 딩고를 외치면 승점 +1'}`;
+      } else if (group.status === 'playing') {
+        waitingBox.classList.add('hidden');
+        if (room.settings.tempo === 'sync') {
+          syncStatus.classList.remove('hidden');
+          freeInboxWrap.classList.add('hidden');
+          document.getElementById('sync-banner-msg').textContent = me.readyToPass
+            ? '✅ 선택 완료! 다른 모둠원이 고르면 동시에 전달됩니다.'
+            : `버릴 카드 1장을 골라 ${rightPlayer.name}님에게 넘기세요!`;
+        } else {
+          syncStatus.classList.add('hidden');
+          freeInboxWrap.classList.remove('hidden');
+          const inboxLen = me.inbox ? me.inbox.length : 0;
+          document.getElementById('inbox-count-badge').textContent = inboxLen;
+          const drawBtn = document.getElementById('btn-draw-inbox');
+          if (inboxLen > 0 && me.hand.length <= room.settings.cardsPerGroup) {
+            drawBtn.disabled = false;
+            drawBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+          } else {
+            drawBtn.disabled = true;
+            drawBtn.classList.add('opacity-50', 'cursor-not-allowed');
+          }
+        }
+        // 딩고 버튼 노출
+        btnDingo.classList.toggle('hidden', !isDingoReady);
+      }
+
+      // 순발력 오버레이 처리
+      const reflexOverlay = document.getElementById('reflex-overlay');
+      if (group.status === 'dingo_reflex') {
+        reflexOverlay.classList.remove('hidden');
+        document.getElementById('reflex-caller-text').textContent = `🎉 ${group.dingoWinnerName}님이 딩고를 외쳤습니다!`;
+        const isWinner = group.dingoWinnerId === me.id;
+        const alreadyTapped = me.reflexTime !== null && me.reflexTime !== undefined;
+        document.getElementById('btn-reflex-tap').classList.toggle('hidden', isWinner || alreadyTapped);
+        const doneMsg = document.getElementById('reflex-done-msg');
+        if (isWinner) {
+          doneMsg.textContent = '🏆 딩고 성공! 다른 친구들이 손 올리기를 기다리는 중...';
+          doneMsg.classList.remove('hidden');
+        } else if (alreadyTapped) {
+          doneMsg.textContent = `✅ 터치 완료 (${(me.reflexTime / 1000).toFixed(2)}초)! 결과 집계 중...`;
+          doneMsg.classList.remove('hidden');
+        } else {
+          doneMsg.classList.add('hidden');
+        }
+      } else {
+        reflexOverlay.classList.add('hidden');
+      }
+
+      // 라운드 결과 오버레이 처리
+      const resultOverlay = document.getElementById('round-result-overlay');
+      if (group.status === 'round_over') {
+        resultOverlay.classList.remove('hidden');
+        document.getElementById('result-title').textContent = `🎉 ${group.dingoWinnerName} 딩고 성공!`;
+        document.getElementById('result-desc').textContent = group.lastResultMsg || '라운드가 종료되었습니다.';
+        document.getElementById('result-scoreboard').innerHTML = group.players.map(p => {
+          const stat = room.settings.winRule === 'reflex' ? `🪙 칩 ${p.chips}개` : `⭐ ${p.score}점`;
+          const timeInfo = (room.settings.winRule === 'reflex' && p.id !== group.dingoWinnerId && p.reflexTime !== null)
+            ? `<span class="text-[11px] text-slate-400">(${(p.reflexTime / 1000).toFixed(2)}초)</span>`
+            : '';
+          return `
+            <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-100">
+              <span class="font-bold text-sm text-slate-800">${p.isBot ? '🤖' : '👤'} ${escapeHtml(p.name)} ${timeInfo}</span>
+              <span class="font-black text-sm text-indigo-600">${stat}</span>
+            </div>
+          `;
+        }).join('');
+      } else {
+        resultOverlay.classList.add('hidden');
+      }
+
+      // 내 손패 카드 렌더링
+      renderMyHand(me, room, group, rightPlayer);
+    }
+
+    function checkDingoReady(hand, cardsPerGroup) {
+      if (!hand || hand.length !== cardsPerGroup) return false;
+      const firstCat = hand[0].catId;
+      return hand.every(c => c.catId === firstCat);
+    }
+
+    function renderMyHand(me, room, group, rightPlayer) {
+      const container = document.getElementById('student-hand-cards');
+      const passBtn = document.getElementById('btn-pass-card');
+      const progressBadge = document.getElementById('hand-match-progress');
+
+      if (!me.hand || me.hand.length === 0) {
+        container.innerHTML = `<div class="col-span-5 flex items-center justify-center text-xs text-slate-400 font-bold">카드가 배부되면 이곳에 표시됩니다.</div>`;
+        passBtn.disabled = true;
+        passBtn.className = 'w-full sm:w-auto sm:min-w-[280px] py-3.5 px-6 rounded-2xl bg-slate-200 text-slate-400 font-black text-sm sm:text-base transition cursor-not-allowed';
+        passBtn.textContent = '게임 시작 대기 중';
+        progressBadge.textContent = '';
+        return;
+      }
+
+      // 최대 같은 그룹 개수 표시
+      const counts = {};
+      me.hand.forEach(c => { counts[c.catId] = (counts[c.catId] || 0) + 1; });
+      const maxSame = Math.max(...Object.values(counts));
+      progressBadge.textContent = `최대 ${maxSame} / ${room.settings.cardsPerGroup}장 모음`;
+
+      // 카드 수에 따른 그리드 컬럼
+      const colClass = me.hand.length === 4 ? 'grid-cols-4' : me.hand.length >= 6 ? 'grid-cols-3 sm:grid-cols-6' : 'grid-cols-5';
+      container.className = `grid ${colClass} gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]`;
+
+      const canInteract = group.status === 'playing' && room.status === 'playing' && !(room.settings.tempo === 'sync' && me.readyToPass);
+
+      // 선택된 카드가 손패에 없으면 초기화
+      if (appState.selectedCardUid && !me.hand.some(c => c.uid === appState.selectedCardUid)) {
+        appState.selectedCardUid = null;
+      }
+
+      container.innerHTML = me.hand.map(card => {
+        const isSelected = (room.settings.tempo === 'sync' && me.readyToPass)
+          ? me.selectedCardUid === card.uid
+          : appState.selectedCardUid === card.uid;
+
+        const hintStyle = room.settings.colorHint
+          ? `border-color: ${card.color}; background: linear-gradient(to bottom, #ffffff, ${card.color}12);`
+          : `border-color: ${isSelected ? '#4f46e5' : '#cbd5e1'}; background: #ffffff;`;
+
+        // 가변 폰트 크기 (긴 한글 문장 대응)
+        const len = card.text.length;
+        const fontSizeClass = len <= 4 ? 'text-sm sm:text-lg' : len <= 8 ? 'text-xs sm:text-base' : 'text-[11px] sm:text-sm';
+
+        return `
+          <button type="button" onclick="studentSelectCard('${card.uid}')" ${!canInteract ? 'disabled' : ''}
+            style="${hintStyle}"
+            class="dingo-card relative rounded-2xl border-2 p-2 sm:p-3 flex flex-col items-center justify-center text-center shadow-sm ${isSelected ? 'selected ring-2 ring-indigo-500' : ''} ${!canInteract ? 'opacity-80 cursor-default' : 'cursor-pointer hover:border-indigo-400'}">
+            ${isSelected ? `<span class="absolute -top-2.5 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black shadow">선택됨</span>` : ''}
+            ${room.settings.colorHint ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md mb-1.5" style="color:${card.color}; background:${card.color}18">${escapeHtml(card.catName)}</span>` : ''}
+            <span class="font-extrabold text-slate-800 break-keep leading-tight ${fontSizeClass}">${escapeHtml(card.text)}</span>
+          </button>
+        `;
+      }).join('');
+
+      // 넘기기 버튼 상태
+      if (!canInteract) {
+        passBtn.disabled = true;
+        passBtn.className = 'w-full sm:w-auto sm:min-w-[280px] py-3.5 px-6 rounded-2xl bg-emerald-100 text-emerald-700 font-black text-sm sm:text-base transition cursor-default';
+        passBtn.textContent = me.readyToPass ? '✅ 전달 준비 완료! (모둠원 대기 중)' : '진행 대기 중';
+      } else if (appState.selectedCardUid) {
+        passBtn.disabled = false;
+        passBtn.className = 'w-full sm:w-auto sm:min-w-[280px] py-3.5 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-black text-sm sm:text-base shadow-lg shadow-indigo-200 transition cursor-pointer';
+        passBtn.textContent = `👉 ${rightPlayer.name}님에게 넘기기`;
+      } else {
+        passBtn.disabled = true;
+        passBtn.className = 'w-full sm:w-auto sm:min-w-[280px] py-3.5 px-6 rounded-2xl bg-slate-200 text-slate-400 font-black text-sm sm:text-base transition cursor-not-allowed';
+        passBtn.textContent = '버릴 카드를 먼저 터치하세요';
+      }
+    }
+
+    // 카드 선택 (오터치 방지 1단계)
+    window.studentSelectCard = function(uid) {
+      appState.selectedCardUid = (appState.selectedCardUid === uid) ? null : uid;
+      playSfx('tap', 'student');
+      renderStudentGame(null);
+    };
+
+    // 카드 넘기기 실행 (오터치 방지 2단계)
+    window.studentPassSelectedCard = async function() {
+      if (!appState.selectedCardUid || !currentUser) return;
+      const cardUid = appState.selectedCardUid;
+      const groupId = appState.myGroupId;
+      const myId = appState.myPlayerId;
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const group = data.groups[groupId];
+          if (group.status !== 'playing' || data.status !== 'playing') return;
+
+          const myIdx = group.players.findIndex(p => p.id === myId);
+          if (myIdx === -1) return;
+          const me = group.players[myIdx];
+
+          if (data.settings.tempo === 'sync') {
+            // 동시 전달 모드: 선택 표시 후 전원 완료 시 일괄 회전
+            me.selectedCardUid = cardUid;
+            me.readyToPass = true;
+            if (group.players.every(p => p.readyToPass && p.selectedCardUid)) {
+              rotateCardsSimultaneously(group);
+            }
+          } else {
+            // 자유 전달 모드: 즉시 오른쪽 친구 inbox로 이동
+            const cardIdx = me.hand.findIndex(c => c.uid === cardUid);
+            if (cardIdx === -1) return;
+            const [removed] = me.hand.splice(cardIdx, 1);
+            const rightIdx = (myIdx + 1) % group.players.length;
+            if (!group.players[rightIdx].inbox) group.players[rightIdx].inbox = [];
+            group.players[rightIdx].inbox.push(removed);
+          }
+
+          tx.update(ref, { [`groups.${groupId}`]: group });
+        });
+        if (appState.roomData?.settings.tempo === 'free') {
+          appState.selectedCardUid = null;
+          playSfx('pass', 'student');
+        }
+      } catch (e) { console.error(e); }
+    };
+
+    // 동시 전달 시계방향 회전 헬퍼
+    function rotateCardsSimultaneously(group) {
+      const n = group.players.length;
+      const passingCards = [];
+      for (let i = 0; i < n; i++) {
+        const p = group.players[i];
+        const cIdx = p.hand.findIndex(c => c.uid === p.selectedCardUid);
+        const [card] = p.hand.splice(cIdx >= 0 ? cIdx : 0, 1);
+        passingCards.push(card);
+      }
+      for (let i = 0; i < n; i++) {
+        const rightIdx = (i + 1) % n;
+        group.players[rightIdx].hand.push(passingCards[i]);
+        group.players[i].selectedCardUid = null;
+        group.players[i].readyToPass = false;
+      }
+      group.turnCount = (group.turnCount || 0) + 1;
+    }
+
+    // 자유 전달 모드: 받은 카드함에서 1장 가져오기
+    window.studentDrawFromInbox = async function() {
+      if (!currentUser || !appState.myGroupId) return;
+      const groupId = appState.myGroupId;
+      const myId = appState.myPlayerId;
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const group = data.groups[groupId];
+          const me = group.players.find(p => p.id === myId);
+          if (!me || !me.inbox || me.inbox.length === 0) return;
+          if (me.hand.length > data.settings.cardsPerGroup) return;
+          const card = me.inbox.shift();
+          me.hand.push(card);
+          tx.update(ref, { [`groups.${groupId}`]: group });
+        });
+        playSfx('tap', 'student');
+      } catch (e) { console.error(e); }
+    };
+
+    // 딩고!! 선언
+    window.studentCallDingo = async function() {
+      if (!currentUser || !appState.myGroupId) return;
+      const groupId = appState.myGroupId;
+      const myId = appState.myPlayerId;
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const group = data.groups[groupId];
+          if (group.status !== 'playing') return;
+          const me = group.players.find(p => p.id === myId);
+          if (!me || !checkDingoReady(me.hand, data.settings.cardsPerGroup)) return;
+
+          triggerDingoInGroup(group, me, data.settings.winRule);
+          tx.update(ref, { [`groups.${groupId}`]: group });
+        });
+        playSfx('dingo', 'student');
+      } catch (e) { console.error(e); }
+    };
+
+    function triggerDingoInGroup(group, winner, winRule) {
+      group.dingoWinnerId = winner.id;
+      group.dingoWinnerName = winner.name;
+      group.dingoTime = Date.now();
+      if (winRule === 'first') {
+        winner.score = (winner.score || 0) + 1;
+        group.status = 'round_over';
+        group.lastResultMsg = `🏆 ${winner.name}님이 가장 먼저 딩고를 완성해 승점 +1을 얻었습니다!`;
+      } else {
+        // 순발력 모드: 나머지 모둠원 손 올리기 대기
+        group.status = 'dingo_reflex';
+        group.players.forEach(p => { p.reflexTime = null; });
+      }
+    }
+
+    // 순발력 모드: 손 올리기 터치
+    window.studentTapReflex = async function() {
+      if (!currentUser || !appState.myGroupId) return;
+      const groupId = appState.myGroupId;
+      const myId = appState.myPlayerId;
+      playSfx('tap', 'student');
+      try {
+        await runTransaction(db, async (tx) => {
+          const ref = getRoomDocRef(appState.roomCode);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = snap.data();
+          const group = data.groups[groupId];
+          if (group.status !== 'dingo_reflex') return;
+          const me = group.players.find(p => p.id === myId);
+          if (!me || me.id === group.dingoWinnerId || me.reflexTime !== null) return;
+
+          me.reflexTime = Math.max(10, Date.now() - (group.dingoTime || Date.now()));
+          checkAndResolveReflex(group);
+          tx.update(ref, { [`groups.${groupId}`]: group });
+        });
+      } catch (e) { console.error(e); }
+    };
+
+    function checkAndResolveReflex(group) {
+      const others = group.players.filter(p => p.id !== group.dingoWinnerId);
+      if (others.every(p => p.reflexTime !== null && p.reflexTime !== undefined)) {
+        // 가장 늦게 누른 사람 찾기
+        let slowest = others[0];
+        others.forEach(p => {
+          if (p.reflexTime > slowest.reflexTime) slowest = p;
+        });
+        const winner = group.players.find(p => p.id === group.dingoWinnerId);
+        if (slowest && winner) {
+          if (slowest.chips > 0) {
+            slowest.chips -= 1;
+            winner.chips += 1;
+          }
+          group.lastResultMsg = `🐢 가장 늦게 손을 올린 ${slowest.name}님(${(slowest.reflexTime / 1000).toFixed(2)}초)의 칩 1개가 ${winner.name}님에게 넘어갔습니다!`;
+        }
+        group.status = 'round_over';
+      }
+    }
+
+    window.confirmLeaveGame = function() {
+      if (appState.isTeacherTestingAsStudent) {
+        returnToTeacherDashboard();
+        return;
+      }
+      showCustomModal(
+        '게임에서 나가시겠습니까?',
+        '홈 화면으로 돌아갑니다.',
+        [
+          { label: '계속 하기', className: 'px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-sm' },
+          {
+            label: '나가기',
+            className: 'px-4 py-2.5 rounded-xl bg-rose-600 text-white font-bold text-sm',
+            onClick: () => {
+              if (appState.unsubRoom) appState.unsubRoom();
+              appState.myGroupId = null;
+              appState.roomData = null;
+              switchView('view-landing');
+            }
+          }
+        ]
+      );
+    };
+
+    // =========================================================================
+    // 11. 봇(Bot) 자동 플레이 컨트롤러 (호스트 측에서 실행)
+    // =========================================================================
+    function stopBotLoop() {
+      if (appState.botTimer) {
+        clearInterval(appState.botTimer);
+        appState.botTimer = null;
+      }
+    }
+
+    function manageBotLoop() {
+      const room = appState.roomData;
+      // 호스트(선생님) 브라우저에서만 봇 로직을 중앙 실행해 충돌 방지
+      if (!room || !currentUser || room.hostId !== currentUser.uid || room.status !== 'playing') {
+        stopBotLoop();
+        return;
+      }
+      const hasBots = Object.values(room.groups).some(g => g.players.some(p => p.isBot));
+      if (!hasBots) {
+        stopBotLoop();
+        return;
+      }
+      if (!appState.botTimer) {
+        appState.botTimer = setInterval(runBotTick, 1400);
+      }
+    }
+
+    async function runBotTick() {
+      const room = appState.roomData;
+      if (!room || room.status !== 'playing' || !currentUser) return;
+
+      for (const groupId of Object.keys(room.groups)) {
+        const g = room.groups[groupId];
+        if (g.status !== 'playing' && g.status !== 'dingo_reflex') continue;
+        if (!g.players.some(p => p.isBot)) continue;
+
+        try {
+          await runTransaction(db, async (tx) => {
+            const ref = getRoomDocRef(appState.roomCode);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) return;
+            const data = snap.data();
+            const group = data.groups[groupId];
+            if (data.status !== 'playing') return;
+            let changed = false;
+
+            if (group.status === 'dingo_reflex') {
+              // 봇들이 순발력 터치 수행
+              const elapsed = Date.now() - (group.dingoTime || Date.now());
+              group.players.forEach((p, idx) => {
+                if (p.isBot && p.id !== group.dingoWinnerId && p.reflexTime === null) {
+                  // 0.7초 ~ 2.1초 사이 랜덤 반응
+                  if (elapsed > 700 + (idx * 350)) {
+                    p.reflexTime = elapsed + Math.floor(Math.random() * 250);
+                    changed = true;
+                  }
+                }
+              });
+              if (changed) checkAndResolveReflex(group);
+            } else if (group.status === 'playing') {
+              const cpg = data.settings.cardsPerGroup;
+              for (let i = 0; i < group.players.length; i++) {
+                const p = group.players[i];
+                if (!p.isBot) continue;
+
+                // 1) 딩고 완성 체크
+                if (checkDingoReady(p.hand, cpg)) {
+                  triggerDingoInGroup(group, p, data.settings.winRule);
+                  changed = true;
+                  break;
+                }
+
+                // 가장 적게 가진 카테고리의 카드를 버리는 전략
+                const pickWorstCardUid = (hand) => {
+                  const counts = {};
+                  hand.forEach(c => { counts[c.catId] = (counts[c.catId] || 0) + 1; });
+                  let worst = hand[0];
+                  hand.forEach(c => {
+                    if (counts[c.catId] < counts[worst.catId]) worst = c;
+                  });
+                  return worst.uid;
+                };
+
+                if (data.settings.tempo === 'sync') {
+                  if (!p.readyToPass && p.hand.length > 0) {
+                    p.selectedCardUid = pickWorstCardUid(p.hand);
+                    p.readyToPass = true;
+                    changed = true;
+                  }
+                } else {
+                  // 자유 전달 모드
+                  if (p.inbox && p.inbox.length > 0 && p.hand.length <= cpg) {
+                    p.hand.push(p.inbox.shift());
+                    changed = true;
+                  } else if (p.hand.length >= cpg) {
+                    const uidToPass = pickWorstCardUid(p.hand);
+                    const cIdx = p.hand.findIndex(c => c.uid === uidToPass);
+                    if (cIdx !== -1) {
+                      const [removed] = p.hand.splice(cIdx, 1);
+                      const rightIdx = (i + 1) % group.players.length;
+                      if (!group.players[rightIdx].inbox) group.players[rightIdx].inbox = [];
+                      group.players[rightIdx].inbox.push(removed);
+                      changed = true;
+                    }
+                  }
+                }
+              }
+
+              if (changed && group.status === 'playing' && data.settings.tempo === 'sync') {
+                if (group.players.every(p => p.readyToPass && p.selectedCardUid)) {
+                  rotateCardsSimultaneously(group);
+                }
+              }
+            }
+
+            if (changed) {
+              tx.update(ref, { [`groups.${groupId}`]: group });
+            }
+          });
+        } catch (e) { /* 트랜잭션 경합 시 다음 틱에서 재시도 */ }
+      }
+    }
+
+    // 앱 시작
+    window.addEventListener('DOMContentLoaded', () => {
+      initFirebase();
+    });
+  </script>
+</body>
+</html>
