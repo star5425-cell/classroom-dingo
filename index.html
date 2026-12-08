@@ -16,10 +16,25 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet" />
 
   <style>
+    html, body {
+      color-scheme: light;
+    }
+
     body {
       font-family: 'Noto Sans KR', 'Inter', sans-serif;
       -webkit-tap-highlight-color: transparent;
       overscroll-behavior-y: contain;
+    }
+
+    /* 반응형 손패 그리드 (모바일은 2~3열로 큼직하게, 태블릿/PC는 1줄 배치) */
+    .hand-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .hand-grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hand-grid-5 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .hand-grid-6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    @media (min-width: 640px) {
+      .hand-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .hand-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      .hand-grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     }
 
     /* 카드 호버 및 선택 애니메이션 */
@@ -475,7 +490,7 @@
 
         <div>
           <label class="block text-sm font-bold text-slate-700 mb-2">2. 우리 모둠 선택</label>
-          <div id="join-groups-list" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div id="join-groups-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
             <!-- JS로 모둠 선택 버튼 렌더링 -->
           </div>
         </div>
@@ -487,11 +502,11 @@
          ========================================================= -->
     <section id="view-student-game" class="hidden flex-1 flex flex-col gap-3 relative">
       <!-- 상단 HUD -->
-      <div class="bg-white rounded-2xl px-4 py-2.5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div class="bg-white rounded-2xl px-3.5 sm:px-4 py-2.5 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 sm:gap-3">
-          <span id="hud-group-badge" class="px-3 py-1 rounded-xl bg-indigo-600 text-white font-black text-xs sm:text-sm">1모둠</span>
-          <span id="hud-round-badge" class="text-xs sm:text-sm font-extrabold text-slate-700">라운드 1</span>
-          <span id="hud-my-stat" class="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm">🪙 3</span>
+          <span id="hud-group-badge" class="shrink-0 px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white font-black text-sm shadow-sm">1모둠</span>
+          <span id="hud-round-badge" class="shrink-0 text-xs sm:text-sm font-extrabold text-slate-700">라운드 1</span>
+          <span id="hud-my-stat" class="shrink-0 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-extrabold text-xs sm:text-sm">🪙 3</span>
         </div>
         <div class="flex items-center gap-2">
           <span id="hud-rule-text" class="hidden md:inline-block text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg"></span>
@@ -520,7 +535,8 @@
         <!-- 테이블 중앙 상태 & 액션존 -->
         <div class="my-4 flex flex-col items-center justify-center text-center z-10 relative">
           <!-- 대기실 안내 -->
-          <div id="table-waiting-box" class="bg-white/90 backdrop-blur px-6 py-4 rounded-2xl shadow-sm border border-slate-200 max-w-md">
+          <div id="table-waiting-box" class="bg-white/95 backdrop-blur px-6 py-4 rounded-2xl shadow-sm border border-slate-200 max-w-md w-full">
+            <div id="waiting-group-info" class="inline-block px-3.5 py-1 rounded-full bg-indigo-600 text-white text-xs sm:text-sm font-black mb-2">1모둠 대기실</div>
             <p class="text-base font-extrabold text-slate-800 mb-1">⏳ 게임 시작 대기 중...</p>
             <p id="table-waiting-sub" class="text-xs text-slate-500">선생님이 [전체 모둠 시작]을 누르면 자동으로 카드가 배부됩니다.</p>
           </div>
@@ -566,7 +582,7 @@
         </div>
 
         <!-- 카드 리스트 -->
-        <div id="student-hand-cards" class="grid grid-cols-5 gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]">
+        <div id="student-hand-cards" class="hand-grid-5 gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]">
           <!-- JS로 카드 렌더링 -->
         </div>
 
@@ -2227,6 +2243,7 @@
 
       container.innerHTML = keys.map(k => {
         const g = room.groups[k];
+        const groupLabel = g.name || `${k}모둠`;
         const isMyExistingSeat = g.players.some(p =>
           (myUid && p.id === myUid) || (typedName && p.name === typedName)
         );
@@ -2234,28 +2251,28 @@
         const isClosedForNew = isFull || room.status !== 'lobby';
         const disabled = !isMyExistingSeat && isClosedForNew;
 
-        let badgeHtml = `<span class="text-xs font-extrabold ${isFull ? 'text-rose-500' : 'text-emerald-600'}">${g.players.length} / ${max}명</span>`;
+        let badgeHtml = `<span class="shrink-0 px-2.5 py-1 rounded-full text-xs font-extrabold ${isFull ? 'bg-rose-100 text-rose-600' : 'bg-emerald-100 text-emerald-700'}">${g.players.length} / ${max}명</span>`;
         if (isMyExistingSeat) {
-          badgeHtml = `<span class="text-xs font-extrabold text-indigo-600">🔄 내 자리 복귀</span>`;
+          badgeHtml = `<span class="shrink-0 px-2.5 py-1 rounded-full text-xs font-extrabold bg-indigo-600 text-white">🔄 내 자리 복귀</span>`;
         }
 
         return `
           <button type="button" ${disabled ? 'disabled' : `onclick="studentJoinGroup('${k}')"`}
-            class="p-4 rounded-2xl border-2 text-left transition ${
+            class="w-full p-4 rounded-2xl border-2 text-left transition flex flex-col justify-between ${
               isMyExistingSeat
-                ? 'border-indigo-500 bg-indigo-50/70 hover:bg-indigo-100/70 active:scale-95 cursor-pointer'
+                ? 'border-indigo-500 bg-indigo-50 text-slate-900 hover:bg-indigo-100 active:scale-95 cursor-pointer shadow-sm'
                 : disabled
-                  ? 'border-slate-100 bg-slate-50 opacity-55 cursor-not-allowed'
-                  : 'border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 active:scale-95 cursor-pointer'
+                  ? 'border-slate-200 bg-slate-100 text-slate-500 opacity-65 cursor-not-allowed'
+                  : 'border-slate-200 bg-white text-slate-900 hover:border-emerald-500 hover:bg-emerald-50/50 active:scale-95 cursor-pointer shadow-sm'
             }">
-            <div class="flex items-center justify-between mb-1">
-              <span class="font-black text-base text-slate-900">${escapeHtml(g.name)}</span>
+            <div class="flex items-center justify-between gap-2 w-full mb-2">
+              <span class="inline-flex items-center px-3 py-1 rounded-xl font-black text-base ${isMyExistingSeat ? 'bg-indigo-600 text-white' : 'bg-slate-900 text-white'}">${escapeHtml(groupLabel)}</span>
               ${badgeHtml}
             </div>
-            <div class="text-[11px] text-slate-500 truncate">
-              ${g.players.length > 0 ? g.players.map(p => escapeHtml(p.name)).join(', ') : '빈 모둠'}
+            <div class="text-xs font-medium text-slate-600 truncate w-full">
+              ${g.players.length > 0 ? g.players.map(p => escapeHtml(p.name)).join(', ') : '빈 모둠 (터치하여 입장)'}
             </div>
-            ${!isMyExistingSeat && isClosedForNew ? `<div class="mt-1 text-[10px] font-bold text-rose-500">${isFull ? '마감' : '진행 중'}</div>` : ''}
+            ${!isMyExistingSeat && isClosedForNew ? `<div class="mt-1.5 text-[11px] font-bold text-rose-600">${isFull ? '정원 마감' : '게임 진행 중'}</div>` : ''}
           </button>
         `;
       }).join('');
@@ -2371,13 +2388,20 @@
       document.getElementById('btn-result-back-teacher').classList.toggle('hidden', !appState.isTeacherTestingAsStudent);
 
       // 상단 HUD
-      document.getElementById('hud-group-badge').textContent = group.name;
+      const groupDisplayName = group.name || `${appState.myGroupId}모둠`;
+      document.getElementById('hud-group-badge').textContent = groupDisplayName;
       document.getElementById('hud-round-badge').textContent = `라운드 ${group.round || 1}`;
       document.getElementById('hud-my-stat').textContent = s.winRule === 'reflex'
         ? `🪙 ${me.chips ?? s.startChips}개`
         : `⭐ ${me.score || 0}점`;
       document.getElementById('hud-rule-text').textContent =
         `${s.tempo === 'sync' ? '동시 전달' : '자유 전달'} · ${s.winRule === 'reflex' ? '순발력' : '선착순'}`;
+
+      // 대기실 내 모둠 표시 업데이트
+      const waitingGroupInfo = document.getElementById('waiting-group-info');
+      if (waitingGroupInfo) {
+        waitingGroupInfo.textContent = `${groupDisplayName} · ${me.name}`;
+      }
 
       // 일시정지 오버레이
       document.getElementById('student-pause-overlay').classList.toggle('hidden', room.status !== 'paused');
@@ -2583,7 +2607,7 @@
       const progressEl = document.getElementById('hand-match-progress');
 
       if (!me.hand || me.hand.length === 0) {
-        handContainer.className = 'grid grid-cols-5 gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]';
+        handContainer.className = 'hand-grid-5 gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]';
         handContainer.innerHTML = `<div class="col-span-full flex items-center justify-center text-xs sm:text-sm text-slate-400 font-medium">게임이 시작되면 여기에 카드가 나타납니다</div>`;
         progressEl.textContent = '';
         passBtn.disabled = true;
@@ -2600,13 +2624,19 @@
 
       const lockedUid = (settings.tempo === 'sync' && me.selectedPassCard) ? me.selectedPassCard.uid : appState.selectedCardUid;
       const cols = Math.max(3, Math.min(6, me.hand.length));
-      handContainer.className = `grid grid-cols-${cols} gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]`;
+      handContainer.className = `hand-grid-${cols} gap-2 sm:gap-3 mb-4 min-h-[110px] sm:min-h-[140px]`;
 
       handContainer.innerHTML = me.hand.map(card => {
         const isSelected = card.uid === lockedUid;
-        const borderStyle = settings.colorHint
-          ? `border-color: ${card.color};`
-          : 'border-color: #cbd5e1;';
+        const cardColor = card.color || '#6366f1';
+        const cardInlineStyle = settings.colorHint
+          ? `border: 3px solid ${cardColor}; background-color: ${isSelected ? cardColor + '30' : cardColor + '16'};`
+          : `border: 3px solid ${isSelected ? '#4f46e5' : '#cbd5e1'}; background-color: ${isSelected ? '#eef2ff' : '#ffffff'};`;
+        const headerInlineStyle = isSelected
+          ? 'background-color: #4f46e5; color: #ffffff;'
+          : settings.colorHint
+            ? `background-color: ${cardColor}; color: #ffffff;`
+            : 'background-color: #f1f5f9; color: #64748b;';
         const textLen = card.text.length;
         const fontSizeClass = textLen <= 4
           ? 'text-base sm:text-xl'
@@ -2616,15 +2646,15 @@
 
         return `
           <button type="button" onclick="studentToggleSelectCard('${card.uid}')"
-            style="${borderStyle}"
-            class="dingo-card ${isSelected ? 'selected ring-4 ring-indigo-300 bg-indigo-50/40' : 'bg-white hover:bg-slate-50'} rounded-2xl border-[3px] p-2 sm:p-3 shadow-sm flex flex-col items-center justify-between text-center min-h-[108px] sm:min-h-[136px] cursor-pointer">
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-400'}">
+            style="${cardInlineStyle}"
+            class="dingo-card ${isSelected ? 'selected ring-4 ring-indigo-300' : ''} rounded-2xl overflow-hidden shadow-sm flex flex-col items-center justify-between text-center min-h-[112px] sm:min-h-[142px] cursor-pointer p-0">
+            <span style="${headerInlineStyle}" class="w-full py-1 px-1.5 text-[11px] font-extrabold truncate">
               ${isSelected ? '▲ 선택됨' : (settings.colorHint ? escapeHtml(card.categoryName) : 'CARD')}
             </span>
-            <span class="font-black ${fontSizeClass} text-slate-900 break-keep leading-tight my-auto px-0.5">
+            <span class="font-black ${fontSizeClass} text-slate-900 break-keep leading-tight my-auto px-2 py-2">
               ${escapeHtml(card.text)}
             </span>
-            <span class="w-4 h-1 rounded-full" style="background-color:${settings.colorHint ? card.color : '#e2e8f0'}"></span>
+            <span class="w-full h-1.5" style="background-color:${settings.colorHint ? cardColor : '#e2e8f0'}"></span>
           </button>
         `;
       }).join('');
